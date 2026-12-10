@@ -40,6 +40,7 @@ Without `?nosdk`, the game waits for `SDK.init()`. It uses the real SDK on `craz
 - `npm run atlas` packs `public/assets/units.png` (2x sprites), `fx.png`, `finger.png`, `gem.png`, `logo.png`.
 - `npm run font` subsets Jua to the glyphs in `src/i18n.ts` (2.1 MB TTF → 60 KB WOFF2). Re-run it after editing Korean strings.
 - `node scripts/make_covers.mjs` renders the store covers into `store_assets/`.
+- Preview videos (CrazyGames: 15–20 s, 1080p 16:9 + 2:3, no sound, static cover as opening frame): `node scripts/render_cover.mjs 1920 1080 /tmp/cover_l.png`, `W0=28 BOSSHP=4500 DUR=18 node scripts/record_preview.mjs landscape /tmp/frames_landscape` (virtual 30 fps clock over the `?test=1` hooks, ~3 min), then `scripts/encode_preview.sh /tmp/cover_l.png /tmp/frames_landscape store_assets/preview_landscape_1920x1080.mp4 1920 1080`; same with `1080 1620` / `portrait`.
 
 ## Game design (implemented)
 
@@ -94,7 +95,7 @@ Technical (verified, see `tests/QA_CHECKLIST.md`):
 What **you** need to do in the [Developer Portal](https://developer.crazygames.com/):
 1. Create the game → upload `release/chroma-frontier-web-v1.0.0.zip` as **HTML5** (index.html at the zip root).
 2. Settings: orientation **both**, mobile **yes**; **Progress save: "Yes, using the Data module"**.
-3. Paste the description/controls/tags from `store_assets/listing.md`; upload the 3 covers (1920×1080, 800×1200, 800×800).
+3. Paste the description/controls/tags from `store_assets/listing.md`; upload the 3 covers (1920×1080, 800×1200, 800×800) and the 2 preview videos (`preview_landscape_1920x1080.mp4`, `preview_portrait_1080x1620.mp4`).
 4. Record 2 preview videos (15–20 s, no sound, no cursor): landscape 1080p 16:9 and portrait 1080p 2:3. Tip: play at 1.5x, show a merge → fusion → boss kill → skill pick.
 5. Use the **Preview / QA tool** to check SDK events, ads (demo ads), and saves; then submit.
 6. The game starts in **Basic Launch** (ads disabled: our ads fail gracefully with `adsDisabled`, so nothing freezes and no reward is given). If the metrics are good it moves to **Full Launch**, where midgame/rewarded ads earn revenue share.
@@ -112,7 +113,7 @@ src/audio.ts          WebAudio synthesized SFX + generative music
 src/save.ts, i18n.ts  persistence, EN/KO strings
 scripts/              atlas, font subset, hi-res art render, covers, zip, balance bot
 tests/                Playwright e2e (17 checks), QA checklist, reports
-store_assets/         covers, logo, listing text
+store_assets/         covers, preview videos, logo, listing text
 release/              upload-ready zip
 ```
 

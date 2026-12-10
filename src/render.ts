@@ -119,7 +119,8 @@ export class Renderer {
         this.shake(10); this.flash('#ffffff', 0.55);
         this.anim('ring', ev.x, ev.y, 4, 0.6);
         for (const c of ['R', 'B', 'Y', 'O', 'G', 'P'] as Col[]) this.burst(ev.x, ev.y, HEX[c], 14, 5);
-        this.text(ev.x, ev.y - 0.8, 'BOSS DOWN!', '#ffe14d', 0.9, 1.6);
+        // the boss always dies on the edge path: keep the banner inside the board so it is never clipped
+        this.text(WORLD_W / 2, Math.max(1.4, Math.min(WORLD_H - 1.2, ev.y - 0.8)), 'BOSS DOWN!', '#ffe14d', 0.9, 1.6);
         break;
       case 'merge': {
         const [x, y] = cellCenter(ev.idx);
