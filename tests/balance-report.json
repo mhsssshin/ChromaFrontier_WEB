@@ -1,0 +1,44 @@
+{
+  "fresh/casual": {
+    "wave": 26.4,
+    "minutes": 15.2,
+    "shards": 161,
+    "maxTier": 3.4,
+    "waves": "28,25,34,20,27,31,15,31"
+  },
+  "fresh/good": {
+    "wave": 24.6,
+    "minutes": 15,
+    "shards": 132,
+    "maxTier": 3.3,
+    "waves": "37,34,20,15,20,25,15,31"
+  },
+  "mid/casual": {
+    "wave": 31.9,
+    "minutes": 17.2,
+    "shards": 195.4,
+    "maxTier": 3.6,
+    "waves": "23,34,28,30,40,43,30,27"
+  },
+  "mid/good": {
+    "wave": 32.3,
+    "minutes": 15.6,
+    "shards": 186,
+    "maxTier": 4.1,
+    "waves": "31,33,31,40,29,30,34,30"
+  },
+  "maxed/casual": {
+    "wave": 38.8,
+    "minutes": 27.3,
+    "shards": 252.4,
+    "maxTier": 4,
+    "waves": "49,32,32,33,47,31,35,51"
+  },
+  "maxed/good": {
+    "wave": 36.3,
+    "minutes": 21.7,
+    "shards": 232.4,
+    "maxTier": 4.1,
+    "waves": "36,42,36,34,32,45,33,32"
+  }
+}

@@ -1,0 +1,7 @@
+node_modules/
+dist/
+tests/.cache/
+art/.cover/
+/screens/
+*.log
+.DS_Store

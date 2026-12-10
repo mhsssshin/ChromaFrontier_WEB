@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="96" height="112" viewBox="0 0 96 112"><defs><linearGradient id="s0_0" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ff6547" stop-opacity="1"/><stop offset="1" stop-color="#ff4a2a" stop-opacity="1"/></linearGradient></defs><path d="M26 100 A22 8.36 0 1 0 70 100 A22 8.36 0 1 0 26 100 Z" fill="#10202a" opacity="0.28"/><path d="M48 98 C18 98 16.5 63.8 31.5 44.8
+      C33 60 40.5 56.2 42 50.88
+      C37.5 33.4 46.5 25.8 51 22
+      C49.5 41 61.5 37.2 64.5 50.88
+      C81 67.6 78 98 48 98 Z" fill="url(#s0_0)" stroke="#8a2f32" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/><path d="M48 98 C27.6 98 26.58 74.74 36.78 61.82
+      C37.8 72.16 42.9 69.58 43.92 65.96
+      C40.86 54.07 46.98 48.9 50.04 46.32
+      C49.02 59.24 57.18 56.66 59.22 65.96
+      C70.44 77.33 68.4 98 48 98 Z" fill="#ff9a2a" /><path d="M48 98 C36.6 98 36.03 85 41.73 77.78
+      C42.3 83.56 45.15 82.12 45.72 80.09
+      C44.01 73.45 47.43 70.56 49.14 69.12
+      C48.57 76.34 53.13 74.9 54.27 80.09
+      C60.54 86.45 59.4 98 48 98 Z" fill="#ffe36a" /></svg>

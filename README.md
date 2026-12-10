@@ -1,0 +1,122 @@
+# Chroma Frontier: Color-Mixing Merge Defense (HTML5)
+
+A web merge-defense game built for **CrazyGames**: summon primary-color elementals, merge same colors to tier up, **mix different colors** into secondary towers, and fuse them into **White / Black ultimates**, all to stop grey invaders that get painted in the color of whatever hits them.
+
+It is a web reimagining of the original *Chroma Frontier* (R/B/Y element identity, 2nd-color fusion, white/black ultimates). It uses that project's own art and the OFL-licensed Jua font.
+
+- Plain TypeScript + Canvas 2D, bundled with Vite. No game framework.
+- **Build: 10 files, ~547 KB** (zip ~486 KB). Initial download is far below the 20 MB mobile limit.
+- CrazyGames **HTML5 SDK v3**: loading/gameplay events, happytime, midgame + rewarded ads, Data-module saves, `muteAudio` setting, locale.
+- Desktop + mobile, landscape + portrait, mouse/touch/keyboard, inside an iframe.
+
+| Desktop | Skill pick | Mobile |
+|---|---|---|
+| ![](docs/screens/desktop_1216x684_start.jpg) | ![](docs/screens/desktop_skill_pick.jpg) | ![](docs/screens/mobile_portrait_390x844.jpg) |
+
+## Run / build
+
+```bash
+npm install
+npm run dev          # http://localhost:5173  (real SDK runs in "local" mode on localhost)
+npm run build        # typecheck -> dist/ -> release/chroma-frontier-web-v1.0.0.zip
+npm test             # headless Playwright QA against dist/ (needs `npx playwright install chromium`)
+npm run balance      # bot plays the real simulation, prints run length per meta level
+```
+
+Useful URL flags (dev/QA only):
+
+| Flag | Effect |
+|---|---|
+| `?nosdk=1` | Skip the CrazyGames SDK and use the built-in stub (fake 1.4 s ads) |
+| `?adfail=1` | Stub: every ad returns `adError: unfilled` |
+| `?adblock=1` | Stub: `hasAdblock()` → true, ads error with `adblock` |
+| `?muteAudio=true` | Force the SDK mute setting |
+| `?test=1` | Expose `window.__cf` hooks used by the e2e tests |
+
+Without `?nosdk`, the game waits for `SDK.init()`. It uses the real SDK on `crazygames` and `local` environments and falls back to the stub anywhere else (on foreign domains `init` resolves to `disabled` after ~7 s).
+
+### Asset pipeline (already run; outputs are committed)
+- `node scripts/render_hires_art.mjs ../ChromaFrontier/art` renders the original SVG unit art and logo at 2x/6x into `art/source/hires/`.
+- `npm run atlas` packs `public/assets/units.png` (2x sprites), `fx.png`, `finger.png`, `gem.png`, `logo.png`.
+- `npm run font` subsets Jua to the glyphs in `src/i18n.ts` (2.1 MB TTF → 60 KB WOFF2). Re-run it after editing Korean strings.
+- `node scripts/make_covers.mjs` renders the store covers into `store_assets/`.
+
+## Game design (implemented)
+
+| | Color | Role | Attack |
+|---|---|---|---|
+| Primary | Red (fire) | AoE | Fireball, 3×3 splash |
+| Primary | Blue (water) | Pierce + slow | Straight piercing beam, slows |
+| Primary | Yellow (lightning) | Chain | Chains to 4 enemies |
+| Secondary | Orange = R+Y | Chain blasts + stun | Each chain hop explodes and stuns |
+| Secondary | Green = B+Y | Acid / debuff | Acid pool: DoT + armor melt, poison spreads on death |
+| Secondary | Purple = R+B | Gravity / CC | Black hole drags enemies back along the path and deals DoT |
+| Ultimate | White = secondary + its missing primary (or 2× max-tier primary) | Purify / buff | Periodic map-wide laser + haste aura for adjacent towers |
+| Ultimate | Black = two different secondaries (or 2× max-tier secondary) | Execute | Kills non-bosses below a HP threshold; deals % current HP to bosses |
+| Wildcard | Prism Joker | | Merges with anything: +1 tier |
+
+- **Merges** need equal tiers (★1–★5). Same color tiers up; different colors fuse; prism merges make ultimates. While you drag, valid targets glow in the result color with a preview.
+- **Loop**: instant start in wave 1 with two Red★1 already in the middle and a finger guide, so the first merge lands within 5 s. 4 normal waves + 1 boss ≈ 2.5–3 min per cycle. Endless scaling (HP ×1.16/wave, steeper after wave 25). Enemy types: Blot (normal), Dart (fast), Brick (tank), Shell (armored), Wisp (flying: immune to ground pools/pull), Grey King (boss every 5th wave).
+- **Skill cards**: after every boss, pick 1 of 3 from **21 cards** (color-specific buffs, economy, crit, haste, interest, refunds on fusion, etc.). Cards whose color you own show up more often.
+- **Meta**: Chroma Shards at game over (wave×3 + bosses×10 + kills/12) → 8 permanent upgrades (attack, start gold, secondary-summon chance, core HP, summon discount, shard gain, head start, Overdrive = 2x speed unlocked).
+- **Chroma effect**: enemies are greyscale and get tinted (multiply-shaded) by the color of each hit; kills leave paint splats on the path.
+- **Juice**: screen shake, hit-stop on merges and boss kills, merge flash/rings, damage numbers, particles, WebAudio-synthesized SFX and a generative music loop that intensifies during bosses.
+- **UI**: icon-first; the recipe table (drawn sprites, not emoji) is always visible; English by default (Korean when the CrazyGames locale is `ko`, toggle in Settings); mute button; settings; pause.
+
+## Monetization design (CrazyGames SDK ads only)
+
+| Placement | Type | When / rule | Non-ad alternative |
+|---|---|---|---|
+| After each boss, before the skill pick | midgame | Natural break; we also enforce ≥ 3 min between midgames (the SDK enforces its own `adCooldown`) | — |
+| Play again after game over | midgame | Skipped if a rewarded ad was watched in the last 30 s | — |
+| Prism Joker | rewarded | Only in the between-wave break bar (never during combat), 2 min cooldown after use | Buy with gold (button always visible) |
+| 2x speed for 3 min | rewarded | Break bar only; 1.5x is free | Overdrive meta upgrade unlocks 2x permanently |
+| Skill reroll | rewarded | Once per skill pick | Reroll with gold |
+| Take all 3 skills | rewarded | Once per run | — |
+| Revive (push enemies back, core 50 %) | rewarded | Once per run, on the game-over screen | Revive with shards |
+| x2 shards | rewarded | Once per game over | — |
+
+Every ad: the UI is blocked with a spinner until `adFinished`/`adError`; the simulation is frozen and `gameplayStop` is sent; audio is muted only on `adStarted`. Rewards are given only on `adFinished`. `adError` shows a toast and the game continues (unfilled/adblock/cooldown). With an adblocker, rewarded buttons are greyed with a notice and the game is otherwise fully playable. Rewarded buttons use a video icon and the same size as their alternatives. No other ad networks, links, purchases or logins.
+
+## CrazyGames upload checklist
+
+Technical (verified, see `tests/QA_CHECKLIST.md`):
+- [x] SDK v3 script in `<head>`, `await SDK.init()`; `loadingStart/Stop`; `gameplayStart` on reaching play, `gameplayStop` on pause/skill pick/game over/ads; `happytime` on boss kills.
+- [x] `muteAudio` setting respected and listened to; in-game mute can't override it.
+- [x] Progress (shards, upgrades, settings, tutorial) saved with `SDK.data` (localStorage fallback off-platform).
+- [x] Lands directly in gameplay (no menu, 0 clicks); onboarding is in-game, visual, skippable.
+- [x] Works with adblock; ads only via SDK; unfilled ads handled.
+- [x] Relative paths only; 10 files; 547 KB; no external requests except the SDK.
+- [x] 16:9 iframe sizes (800×450 → 1920×1080), mobile portrait/landscape, touch + mouse + keyboard; no Escape/Ctrl+W bindings; `user-select:none`, context menu blocked, no page scroll.
+- [x] English UI; Korean selected from the SDK locale; no custom fullscreen button; no cross-promotion; PEGI-12 friendly (cartoon, no blood).
+- [x] Pause on tab hide / blur, plus an iOS `AudioContext.resume()` on `touchend`.
+
+What **you** need to do in the [Developer Portal](https://developer.crazygames.com/):
+1. Create the game → upload `release/chroma-frontier-web-v1.0.0.zip` as **HTML5** (index.html at the zip root).
+2. Settings: orientation **both**, mobile **yes**; **Progress save: "Yes, using the Data module"**.
+3. Paste the description/controls/tags from `store_assets/listing.md`; upload the 3 covers (1920×1080, 800×1200, 800×800).
+4. Record 2 preview videos (15–20 s, no sound, no cursor): landscape 1080p 16:9 and portrait 1080p 2:3. Tip: play at 1.5x, show a merge → fusion → boss kill → skill pick.
+5. Use the **Preview / QA tool** to check SDK events, ads (demo ads), and saves; then submit.
+6. The game starts in **Basic Launch** (ads disabled: our ads fail gracefully with `adsDisabled`, so nothing freezes and no reward is given). If the metrics are good it moves to **Full Launch**, where midgame/rewarded ads earn revenue share.
+
+## Project layout
+
+```
+index.html            SDK script + DOM shell
+src/main.ts           boot, layout, input (drag & drop), HUD, modals, ad flows, game loop
+src/sim.ts            pure deterministic simulation (no DOM): grid, merges, waves, combat, cards
+src/render.ts         Canvas 2D renderer + procedural enemy art + juice
+src/data.ts           colors, recipes, tower/enemy stats, 21 skill cards, 8 meta upgrades
+src/sdk.ts            CrazyGames SDK v3 wrapper + local stub
+src/audio.ts          WebAudio synthesized SFX + generative music
+src/save.ts, i18n.ts  persistence, EN/KO strings
+scripts/              atlas, font subset, hi-res art render, covers, zip, balance bot
+tests/                Playwright e2e (17 checks), QA checklist, reports
+store_assets/         covers, logo, listing text
+release/              upload-ready zip
+```
+
+## Credits & licenses
+- Unit, effect, finger and logo art: from the author's own *Chroma Frontier* repository (mhsssshin/ChromaFrontier).
+- Font: **Jua** (© 2018 The Jua Project Authors), SIL Open Font License 1.1 (`public/assets/Jua-OFL.txt`, shipped in the build).
+- Enemy art, board, UI icons, sounds and music: generated in code for this project.

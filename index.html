@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+  <title>Chroma Frontier: Color-Mixing Merge Defense</title>
+  <meta name="description" content="Merge primary-color elementals, mix them into new colors and paint the grey invaders back to life." />
+  <!-- Load the CrazyGames SDK before the game code -->
+  <script src="https://sdk.crazygames.com/crazygames-sdk-v3.js"></script>
+  <link rel="preload" href="./assets/jua.woff2" as="font" type="font/woff2" crossorigin />
+</head>
+<body>
+  <div id="app">
+    <canvas id="cv"></canvas>
+
+    <div id="hud">
+      <div class="pill wave"><span id="waveTxt">1</span><div class="bar"><div id="waveBar"></div></div></div>
+      <div class="pill core" title="Core"><i class="ic ic-core"></i><span id="coreTxt">20</span></div>
+      <div class="pill gold" title="Gold"><i class="ic ic-coin"></i><span id="goldTxt">0</span></div>
+      <div class="spacer"></div>
+      <button id="btnMute" class="ibtn" aria-label="Mute"></button>
+      <button id="btnPause" class="ibtn" aria-label="Pause"></button>
+    </div>
+
+    <div id="recipes" class="panel"></div>
+
+    <div id="controls" class="panel">
+      <div id="breakBar" class="hidden">
+        <button id="btnNext" class="btn next"></button>
+        <button id="adJoker" class="btn ad"></button>
+        <button id="adBoost" class="btn ad"></button>
+      </div>
+      <button id="btnSummon" class="btn summon"></button>
+      <div class="row">
+        <button id="btnSpeed" class="btn small"></button>
+        <button id="btnJoker" class="btn small joker"></button>
+      </div>
+    </div>
+
+    <button id="btnSkipTut" class="btn tiny hidden"></button>
+    <div id="tip" class="hidden"></div>
+    <div id="toast"></div>
+    <div id="modal" class="hidden"><div class="sheet" id="sheet"></div></div>
+    <div id="resumeOverlay" class="hidden"><div class="resumeBox"><i class="ic ic-play big"></i><span id="resumeTxt"></span></div></div>
+    <div id="adBlocker" class="hidden"><div class="spinner"></div><span id="adLoadingTxt"></span></div>
+    <div id="loading"><img src="./assets/logo.png" alt="Chroma Frontier" /><div class="lbar"><div id="lbarFill"></div></div></div>
+  </div>
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>

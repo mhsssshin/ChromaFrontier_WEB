@@ -1,0 +1,26 @@
+{
+  "name": "chroma-frontier-web",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Chroma Frontier: Color-Mixing Merge Defense (HTML5, CrazyGames SDK v3)",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "atlas": "python3 scripts/build_atlas.py",
+    "font": "python3 scripts/subset_font.py",
+    "assets": "npm run atlas && npm run font",
+    "typecheck": "tsc --noEmit",
+    "build": "tsc --noEmit && vite build && node scripts/zip_release.mjs",
+    "preview": "vite preview --port 4173",
+    "balance": "node scripts/balance.mjs",
+    "test": "node tests/e2e.mjs",
+    "covers": "node scripts/make_covers.mjs",
+    "art:hires": "node scripts/render_hires_art.mjs ../ChromaFrontier/art"
+  },
+  "devDependencies": {
+    "playwright": "^1.57.0",
+    "typescript": "^5.6.3",
+    "vite": "^6.0.0",
+    "esbuild": "^0.25.12"
+  }
+}

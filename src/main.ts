@@ -1,0 +1,661 @@
+import './style.css';
+import { SDK } from './sdk';
+import { AUDIO } from './audio';
+import { loadAssets, unitIconURL, IMG, UNIT_W, UNIT_H } from './assets';
+import { save, loadSave, writeSave } from './save';
+import { t, setLang, getLang, Lang } from './i18n';
+import { Game, Ev, WORLD_W, WORLD_H } from './sim';
+import { Renderer, ViewState } from './render';
+import { Col, SPRITE, CARDS, UPGRADES, upgCost, HEX } from './data';
+
+const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
+const qs = new URLSearchParams(location.search);
+const TEST = qs.has('test');
+
+type Mode = 'play' | 'pause' | 'skill' | 'over' | 'menu';
+const S = {
+  mode: 'play' as Mode,
+  adActive: false,
+  focusLost: false,
+  speedIdx: 0,
+  boostLeft: 0,        // seconds of 2x speed granted by rewarded ad
+  lastMidgame: -1e9,   // ms
+  lastRewarded: -1e9,  // ms
+  adJokerReadyAt: 0,   // ms
+  rerollAdUsed: false,
+  takeAllUsed: false,
+  doubled: false,
+  shardsAwarded: 0,
+  lastEarned: 0,
+  tut: 0,              // 0 none, 1 merge step, 2 summon step
+  offer: [] as string[],
+  modalStack: [] as (() => void)[],
+};
+let game: Game;
+let R: Renderer;
+const vs: ViewState = { drag: null, selected: -1, finger: null, fingerPt: null, paused: false };
+let land = true;
+
+// ------------------------------------------------------------------ boot
+async function boot() {
+  const fill = $('lbarFill');
+  await SDK.init();
+  SDK.loadingStart();
+  await loadAssets(p => { fill.style.width = `${10 + p * 85}%`; });
+  try { await (document as unknown as { fonts: { load(f: string): Promise<unknown> } }).fonts.load('20px Jua'); } catch { /* */ }
+  loadSave();
+  const lang: Lang = (save.settings.lang || (SDK.locale.toLowerCase().startsWith('ko') ? 'ko' : 'en')) as Lang;
+  setLang(lang);
+  AUDIO.sfxOn = save.settings.sfx; AUDIO.musicOn = save.settings.music;
+  AUDIO.sdkMute = SDK.muteAudio;
+  SDK.muteListeners.push(m => { AUDIO.sdkMute = m; AUDIO.apply(); refreshMute(); });
+
+  R = new Renderer($<HTMLCanvasElement>('cv'));
+  buildStaticUI();
+  layout();
+  $('loading').classList.add('hidden');
+  SDK.loadingStop();
+  newRun(true);
+  bindInput();
+  refreshGameplay();
+  requestAnimationFrame(frame);
+  if (TEST) exposeTestHooks();
+}
+
+function metaLevels() { return { ...save.upg }; }
+
+function newRun(first = false) {
+  game = new Game(metaLevels());
+  S.mode = 'play'; S.speedIdx = 0; S.boostLeft = 0; S.rerollAdUsed = false; S.takeAllUsed = false;
+  S.doubled = false; S.shardsAwarded = 0; S.lastEarned = 0; S.adJokerReadyAt = 0;
+  vs.selected = -1; vs.drag = null;
+  R.parts = []; R.anims = []; R.lines = []; R.txts = []; R.decals = [];
+  S.tut = save.tutorialDone ? 0 : 1;
+  closeModal(true);
+  applySpeed();
+  updateHUD(true);
+  refreshGameplay();
+  if (!first) AUDIO.play('wave');
+}
+
+// ------------------------------------------------------------------ layout
+function layout() {
+  const W = window.innerWidth, H = window.innerHeight;
+  land = W / H >= 1.1;
+  document.body.classList.toggle('land', land);
+  document.body.classList.toggle('port', !land);
+  const u = land ? Math.max(10, Math.min(20, H / 30, W / 38)) : Math.max(12, Math.min(20, W / 28, H / 44));
+  document.documentElement.style.fontSize = u + 'px';
+  const pad = Math.round(u * 0.6);
+  const hud = $('hud');
+  const hudH = Math.round(Math.max(40, Math.min(64, u * 3.2)));
+  hud.style.height = hudH + 'px';
+  const rec = $('recipes'), ctl = $('controls');
+  let cs: number, bx: number, by: number;
+  if (land) {
+    const leftW = Math.round(Math.min(W * 0.21, u * 13.5));
+    const rightW = Math.round(Math.min(W * 0.23, u * 14.5));
+    const availW = W - leftW - rightW - pad * 4;
+    const availH = H - hudH - pad * 2;
+    cs = Math.min(availW / WORLD_W, availH / WORLD_H);
+    const bw = cs * WORLD_W;
+    bx = leftW + pad * 2 + (availW - bw) / 2;
+    by = hudH + pad + (availH - cs * WORLD_H) / 2;
+    Object.assign(rec.style, { left: pad + 'px', top: hudH + pad + 'px', width: leftW + 'px', height: (H - hudH - pad * 2) + 'px' });
+    rec.style.setProperty('--ri', Math.floor(Math.min((H - hudH - pad * 2) / 10.5, (leftW - pad) / 5.6)) + 'px');
+    Object.assign(ctl.style, { left: (W - rightW - pad) + 'px', top: hudH + pad + 'px', width: rightW + 'px', height: (H - hudH - pad * 2) + 'px' });
+  } else {
+    const ctlH = Math.round(Math.min(H * 0.15, u * 7));
+    const recH = Math.round(Math.min(H * 0.16, u * 8));
+    const breakH = Math.round(u * 3.2);
+    const availH = H - hudH - ctlH - recH - breakH - pad * 4;
+    const availW = W - pad * 2;
+    cs = Math.min(availW / WORLD_W, availH / WORLD_H);
+    bx = (W - cs * WORLD_W) / 2;
+    by = hudH + pad + (availH - cs * WORLD_H) / 2;
+    Object.assign(rec.style, { left: pad + 'px', top: (H - ctlH - recH - pad * 2 - breakH) + 'px', width: (W - pad * 2) + 'px', height: recH + 'px' });
+    rec.style.setProperty('--ri', Math.floor(Math.min((W - pad * 4) / 13.8, recH / 3.7)) + 'px');
+    Object.assign(ctl.style, { left: pad + 'px', top: (H - ctlH - pad) + 'px', width: (W - pad * 2) + 'px', height: ctlH + 'px' });
+  }
+  R.resize(W, H, { x: bx, y: by, cs });
+  const sk = $('btnSkipTut');
+  sk.style.top = (hudH + 6) + 'px';
+}
+
+// ------------------------------------------------------------------ static UI
+function icon(c: Col | 'J') { return unitIconURL(SPRITE[c], 96); }
+function jokerIcon(): string {
+  const c = document.createElement('canvas'); c.width = c.height = 96;
+  const g = c.getContext('2d')!;
+  const cols = ['#ff4b4b', '#ff9630', '#ffd23c', '#36d36a', '#3c8cff', '#a65cff'];
+  g.lineWidth = 9;
+  cols.forEach((cc, i) => { g.beginPath(); g.strokeStyle = cc; g.arc(48, 51, 39, i * Math.PI / 3, (i + 1) * Math.PI / 3); g.stroke(); });
+  g.drawImage(IMG.units, 6 * UNIT_W, 0, UNIT_W, UNIT_H, 18, 6, 60, 70);
+  return c.toDataURL();
+}
+let JOKER_ICON = '';
+function buildStaticUI() {
+  JOKER_ICON = jokerIcon();
+  renderRecipes();
+  renderButtons();
+  $('btnPause').onclick = () => { click(); openPause(); };
+  $('btnMute').onclick = () => {
+    click();
+    if (AUDIO.sdkMute) { toast('🔇'); return; }
+    const on = !(save.settings.sfx || save.settings.music);
+    save.settings.sfx = on; save.settings.music = on; writeSave();
+    AUDIO.sfxOn = on; AUDIO.musicOn = on; AUDIO.apply(); refreshMute();
+  };
+  $('btnSummon').onclick = () => doSummon();
+  $('btnSpeed').onclick = () => { click(); cycleSpeed(); };
+  $('btnJoker').onclick = () => {
+    AUDIO.unlock();
+    const idx = game.buyJoker();
+    if (idx < 0) { AUDIO.play('invalid'); toast(`${t('joker')}: ${game.jokerCost()}`); }
+    else AUDIO.play('summon');
+    updateHUD();
+  };
+  $('btnNext').onclick = () => { click(); game.skipBreak(); };
+  $('adJoker').onclick = () => {
+    if (SDK.adblock) { toast(t('adblock')); return; }
+    rewarded(() => { const i = game.addJoker(); if (i < 0) toast('✕'); S.adJokerReadyAt = performance.now() + 120000; });
+  };
+  $('adBoost').onclick = () => {
+    if (SDK.adblock) { toast(t('adblock')); return; }
+    rewarded(() => { S.boostLeft = 180; S.speedIdx = 2; applySpeed(); });
+  };
+  $('btnSkipTut').onclick = () => { click(); endTutorial(); };
+  refreshMute();
+}
+function renderRecipes() {
+  const r = $('recipes');
+  const row = (a: string, b: string, c: string, tier = '') =>
+    `<div class="rcp"><img src="${a}" alt=""><span class="op">+</span><img src="${b}" alt=""><span class="op">=</span><img src="${c}" alt="">${tier ? `<span class="tier">${tier}</span>` : ''}</div>`;
+  r.innerHTML = `<div class="rcp-title">${t('recipes')} · ${t('sameStar')}</div>` +
+    row(icon('R'), icon('R'), icon('R'), '★+1') +
+    row(icon('R'), icon('Y'), icon('O')) +
+    row(icon('B'), icon('Y'), icon('G')) +
+    row(icon('R'), icon('B'), icon('P')) +
+    row(icon('O'), icon('B'), icon('W')) +
+    row(icon('O'), icon('G'), icon('K')) +
+    row(JOKER_ICON, icon('G'), icon('G'), '★+1');
+}
+function renderButtons() {
+  $('btnSummon').innerHTML = `<span class="icons"><img src="${icon('R')}"><img src="${icon('B')}"><img src="${icon('Y')}"></span><span>${t('summon')}</span><span class="cost"><i class="ic ic-coin"></i><b id="sumCost">20</b></span>`;
+  $('btnJoker').innerHTML = `<img src="${JOKER_ICON}" alt=""><i class="ic ic-coin"></i><b id="jokCost">0</b>`;
+  $('btnJoker').title = `${t('joker')} — ${t('jokerDesc')}`;
+  $('btnPause').innerHTML = '<i class="ic ic-pause"></i>';
+  $('btnSpeed').title = t('speed') + ' (1/2)';
+  $('btnSummon').title = t('summon') + ' (Space)';
+  $('btnSkipTut').textContent = t('skip') + ' ✕';
+  $('adJoker').innerHTML = `<i class="ic ic-ad"></i><img src="${JOKER_ICON}" style="width:1.5em;height:1.5em" alt=""><span>${t('joker')}</span>`;
+  $('adBoost').innerHTML = `<i class="ic ic-ad"></i><i class="ic ic-speed"></i><span>${t('boost')}</span>`;
+  $('resumeTxt').textContent = t('tapResume');
+  $('adLoadingTxt').textContent = t('adLoading');
+}
+function refreshMute() {
+  const muted = AUDIO.sdkMute || (!save.settings.sfx && !save.settings.music);
+  $('btnMute').innerHTML = `<i class="ic ${muted ? 'ic-mute' : 'ic-snd'}"></i>`;
+}
+
+// ------------------------------------------------------------------ HUD
+let lastGold = -1, lastCore = -1;
+function updateHUD(force = false) {
+  $('waveTxt').textContent = `${t('wave')} ${Math.max(1, game.wave)}${game.isBossWave(Math.max(1, game.wave)) ? ' · ' + t('boss') : ''}`;
+  document.querySelector('.pill.wave')!.classList.toggle('boss', game.isBossWave() && game.phase !== 'break');
+  const prog = game.phase === 'break' ? 1 : game.phase === 'spawn' ? 0.5 * (1 - game.queue.length / Math.max(1, game.queue.length + game.enemies.length)) : 0.5 + 0.5 * (1 - game.enemies.filter(e => e.alive).length / 34);
+  $('waveBar').style.width = `${Math.round(Math.min(1, prog) * 100)}%`;
+  if (game.gold !== lastGold || force) {
+    const el = document.querySelector('.pill.gold')!;
+    if (game.gold > lastGold && lastGold >= 0) { el.classList.remove('bump'); void (el as HTMLElement).offsetWidth; el.classList.add('bump'); }
+    $('goldTxt').textContent = String(game.gold); lastGold = game.gold;
+  }
+  if (game.coreHp !== lastCore || force) {
+    const el = document.querySelector('.pill.core')!;
+    if (game.coreHp < lastCore) { el.classList.remove('hit'); void (el as HTMLElement).offsetWidth; el.classList.add('hit'); }
+    $('coreTxt').textContent = `${game.coreHp}/${game.coreMax}`; lastCore = game.coreHp;
+  }
+  const sc = $('sumCost'); if (sc) sc.textContent = String(game.summonCost());
+  const jc = $('jokCost'); if (jc) jc.textContent = String(game.jokerCost());
+  ($('btnSummon') as HTMLButtonElement).disabled = !game.canSummon() || S.mode !== 'play';
+  ($('btnJoker') as HTMLButtonElement).disabled = game.gold < game.jokerCost() || game.randomEmpty() < 0 || S.mode !== 'play';
+  $('btnSummon').classList.toggle('pulse', S.tut === 2);
+  // speed label
+  const sp = speeds()[S.speedIdx] || 1;
+  $('btnSpeed').innerHTML = `<i class="ic ic-speed"></i>${sp}x${S.boostLeft > 0 ? ` <span class="sub">${fmtTime(S.boostLeft)}</span>` : ''}`;
+  // break bar (between waves only: rewarded offers never show during active combat)
+  const showBreak = S.mode === 'play' && game.phase === 'break' && game.wave >= 1 && !game.pendingSkill && !game.over;
+  $('breakBar').classList.toggle('hidden', !showBreak);
+  if (showBreak) {
+    $('btnNext').innerHTML = `${t('nextWave')} ▶▶ <span class="sub">${Math.ceil(game.phaseT)}</span>`;
+    const now = performance.now();
+    const aj = $<HTMLButtonElement>('adJoker');
+    aj.classList.toggle('hidden', now < S.adJokerReadyAt || game.randomEmpty() < 0);
+    aj.classList.toggle('blocked', SDK.adblock);
+    const ab = $<HTMLButtonElement>('adBoost');
+    ab.classList.toggle('hidden', S.boostLeft > 0 || !!save.upg.overdrive);
+    ab.classList.toggle('blocked', SDK.adblock);
+  }
+}
+function fmtTime(s: number) { s = Math.ceil(s); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; }
+function speeds() { return (S.boostLeft > 0 || save.upg.overdrive) ? [1, 1.5, 2] : [1, 1.5]; }
+function cycleSpeed() { S.speedIdx = (S.speedIdx + 1) % speeds().length; applySpeed(); }
+function applySpeed() { const sp = speeds(); if (S.speedIdx >= sp.length) S.speedIdx = sp.length - 1; game.speed = sp[S.speedIdx]; updateHUDSoon(); }
+let hudDirty = true;
+function updateHUDSoon() { hudDirty = true; }
+
+// ------------------------------------------------------------------ gameplay state for the SDK
+function refreshGameplay() {
+  const playing = S.mode === 'play' && !S.adActive;
+  SDK.setPlaying(playing);
+  AUDIO.intense = !!game?.bossAlive;
+}
+
+// ------------------------------------------------------------------ actions
+function click() { AUDIO.unlock(); AUDIO.play('click'); }
+function doSummon() {
+  AUDIO.unlock();
+  if (S.mode !== 'play' || S.adActive) return;
+  const idx = game.summon();
+  if (idx < 0) { AUDIO.play('invalid'); return; }
+  AUDIO.play('summon');
+  if (S.tut === 2) endTutorial();
+  updateHUD();
+}
+function endTutorial() {
+  S.tut = 0; vs.finger = null; vs.fingerPt = null;
+  if (!save.tutorialDone) { save.tutorialDone = true; writeSave(); }
+}
+
+// ------------------------------------------------------------------ input (drag & drop merge)
+let down: { x: number; y: number; idx: number; id: number; moved: boolean } | null = null;
+function bindInput() {
+  const cv = $<HTMLCanvasElement>('cv');
+  cv.addEventListener('pointerdown', (e) => {
+    AUDIO.unlock();
+    if (S.mode !== 'play' || S.adActive) return;
+    const idx = R.pick(e.offsetX, e.offsetY);
+    hideTip();
+    if (idx >= 0 && game.grid[idx]) {
+      down = { x: e.offsetX, y: e.offsetY, idx, id: e.pointerId, moved: false };
+      cv.setPointerCapture(e.pointerId);
+    } else { vs.selected = -1; }
+  });
+  cv.addEventListener('pointermove', (e) => {
+    if (!down || e.pointerId !== down.id) return;
+    const dx = e.offsetX - down.x, dy = e.offsetY - down.y;
+    if (!down.moved && Math.hypot(dx, dy) > 8) { down.moved = true; vs.selected = -1; }
+    if (down.moved) {
+      if (!game.grid[down.idx]) { down = null; vs.drag = null; return; }
+      vs.drag = { from: down.idx, sx: e.offsetX, sy: e.offsetY, over: R.pick(e.offsetX, e.offsetY) };
+    }
+  });
+  const up = (e: PointerEvent) => {
+    if (!down || e.pointerId !== down.id) return;
+    const d = down; down = null;
+    const over = R.pick(e.offsetX, e.offsetY);
+    vs.drag = null;
+    if (!d.moved) {
+      vs.selected = vs.selected === d.idx ? -1 : d.idx;
+      if (vs.selected >= 0) showTip(d.idx);
+      return;
+    }
+    if (over < 0 || over === d.idx || S.mode !== 'play') return;
+    const res = game.drop(d.idx, over);
+    if (res === 'merge') {
+      if (S.tut === 1) { S.tut = 2; vs.finger = null; R.text(3.5, 2.2, t('merged'), '#ffe14d', 0.7, 1.2); }
+    } else AUDIO.play('click');
+    updateHUD();
+  };
+  cv.addEventListener('pointerup', up);
+  cv.addEventListener('pointercancel', () => { down = null; vs.drag = null; });
+
+  window.addEventListener('keydown', (e) => {
+    if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
+    AUDIO.unlock();
+    if (S.mode === 'play' && !S.adActive) {
+      if (e.code === 'Space' || e.code === 'KeyS') doSummon();
+      else if (e.code === 'Digit1') { S.speedIdx = 0; applySpeed(); }
+      else if (e.code === 'Digit2') { S.speedIdx = 1; applySpeed(); }
+      else if (e.code === 'Digit3') { S.speedIdx = 2; applySpeed(); }
+      else if (e.code === 'KeyN') game.skipBreak();
+      else if (e.code === 'KeyP') openPause();
+    } else if (S.mode === 'pause' && e.code === 'KeyP') resumePlay();
+    if (e.code === 'KeyM') $('btnMute').click();
+  });
+  document.addEventListener('contextmenu', e => e.preventDefault());
+  document.addEventListener('touchmove', e => { if (!(e.target as HTMLElement).closest?.('.sheet')) e.preventDefault(); }, { passive: false });
+  document.addEventListener('wheel', e => { if (e.ctrlKey) e.preventDefault(); }, { passive: false });
+  document.addEventListener('gesturestart', e => e.preventDefault());
+  document.addEventListener('dblclick', e => e.preventDefault());
+  // iOS: resume audio after an interruption, inside a user gesture
+  document.addEventListener('touchend', () => { if (AUDIO.ctx && AUDIO.ctx.state !== 'running' && !AUDIO.hidden) AUDIO.ctx.resume().catch(() => { }); });
+  window.addEventListener('resize', () => layout());
+  // pause when the tab is hidden or the game loses focus
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) loseFocus(); else { AUDIO.hidden = false; AUDIO.apply(); }
+  });
+  window.addEventListener('blur', loseFocus);
+  $('resumeOverlay').addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    S.focusLost = false; $('resumeOverlay').classList.add('hidden');
+    AUDIO.hidden = false; AUDIO.unlock(); AUDIO.apply();
+  });
+}
+function loseFocus() {
+  if (S.adActive) return; // ads handle their own pause
+  AUDIO.hidden = document.hidden; AUDIO.apply();
+  if (S.mode === 'play' && !S.focusLost) {
+    S.focusLost = true;
+    down = null; vs.drag = null;
+    $('resumeOverlay').classList.remove('hidden');
+  }
+}
+function showTip(idx: number) {
+  const u = game.grid[idx]; if (!u) return;
+  const tip = $('tip');
+  const img = u.col === 'J' ? JOKER_ICON : icon(u.col);
+  const dps = u.col === 'J' ? '' : ` · ⚔${Math.round(game.unitDmg(u))}`;
+  tip.innerHTML = `<img src="${img}" alt=""><div><div style="color:${u.col === 'J' || u.col === 'W' ? '#fff' : HEX[u.col]}">${'★'.repeat(u.tier)}${dps}</div><div>${t('t_' + u.col)}</div></div>`;
+  const [x, y] = R.cellScreen(idx);
+  tip.classList.remove('hidden');
+  const w = tip.offsetWidth;
+  tip.style.left = Math.max(4, Math.min(window.innerWidth - w - 4, x - w / 2)) + 'px';
+  tip.style.top = Math.max(4, y - R.cs * 1.5 - tip.offsetHeight / 2) + 'px';
+  clearTimeout(tipTimer); tipTimer = window.setTimeout(hideTip, 2500);
+}
+let tipTimer = 0;
+function hideTip() { $('tip').classList.add('hidden'); }
+
+// ------------------------------------------------------------------ ads
+function adStart() { S.adActive = true; refreshGameplay(); }
+function adEnd() {
+  S.adActive = false;
+  AUDIO.adMute = false; AUDIO.apply();
+  $('adBlocker').classList.add('hidden');
+  refreshGameplay();
+}
+const AD_CB_STARTED = () => { AUDIO.adMute = true; AUDIO.apply(); };
+function rewarded(onReward: () => void) {
+  AUDIO.unlock();
+  if (S.adActive) return;
+  adStart();
+  $('adBlocker').classList.remove('hidden');
+  SDK.requestAd('rewarded', {
+    adStarted: AD_CB_STARTED,
+    adFinished: () => { adEnd(); S.lastRewarded = performance.now(); onReward(); toast(t('rewardGot')); AUDIO.play('card'); updateHUD(); },
+    adError: (err) => { adEnd(); toast(err?.code === 'adblock' ? t('adblock') : t('noAd')); updateHUD(); },
+  });
+}
+/** Midgame ad at a natural break. Never blocks progress: `then` always runs. */
+function midgame(then: () => void) {
+  const now = performance.now();
+  // SDK enforces its own pacing too (adCooldown); we additionally keep >=3 min between midgames
+  if (now - S.lastMidgame < 180000 || now - S.lastRewarded < 30000) { then(); return; }
+  S.lastMidgame = now;
+  adStart();
+  $('adBlocker').classList.remove('hidden');
+  let done = false;
+  const fin = () => { if (done) return; done = true; adEnd(); then(); };
+  SDK.requestAd('midgame', { adStarted: AD_CB_STARTED, adFinished: fin, adError: fin });
+}
+
+// ------------------------------------------------------------------ modals
+function openModal(html: string, bind: (sheet: HTMLElement) => void) {
+  const m = $('modal'), sh = $('sheet');
+  sh.innerHTML = html;
+  m.classList.remove('hidden');
+  bind(sh);
+  sh.scrollTop = 0;
+}
+function closeModal(all = false) { $('modal').classList.add('hidden'); if (all) S.modalStack = []; }
+function openPause() {
+  if (S.mode !== 'play' || S.adActive) return;
+  S.mode = 'pause'; refreshGameplay(); hideTip();
+  showPause();
+}
+function showPause() {
+  openModal(`<h2>${t('paused')}</h2>
+    <button class="btn wide gold" data-a="resume"><i class="ic ic-play"></i>${t('resume')}</button>
+    ${settingsHTML()}
+    <div class="btnrow"><button class="btn" data-a="upg"><i class="ic ic-up"></i>${t('upgrades')}</button><button class="btn danger" data-a="restart"><i class="ic ic-reroll"></i>${t('restart')}</button></div>`,
+    (sh) => {
+      bindSettings(sh, showPause);
+      sh.querySelector<HTMLElement>('[data-a=resume]')!.onclick = () => { click(); resumePlay(); };
+      sh.querySelector<HTMLElement>('[data-a=upg]')!.onclick = () => { click(); showUpgrades(showPause); };
+      sh.querySelector<HTMLElement>('[data-a=restart]')!.onclick = () => {
+        click();
+        openModal(`<h2>${t('confirmRestart')}</h2><div class="btnrow"><button class="btn danger" data-a="y">${t('yes')}</button><button class="btn" data-a="n">${t('no')}</button></div>`, (s2) => {
+          s2.querySelector<HTMLElement>('[data-a=y]')!.onclick = () => { click(); endRunAwardShards(); newRun(); };
+          s2.querySelector<HTMLElement>('[data-a=n]')!.onclick = () => { click(); showPause(); };
+        });
+      };
+    });
+}
+function resumePlay() { closeModal(); S.mode = 'play'; refreshGameplay(); }
+function settingsHTML() {
+  const tg = (k: string, on: boolean) => `<div class="toggle"><span>${t(k)}</span><button class="btn small" data-t="${k}">${on ? t('on') : t('off')}</button></div>`;
+  return `${tg('music', save.settings.music)}${tg('sfx', save.settings.sfx)}
+    <div class="toggle"><span>${t('language')}</span><button class="btn small" data-t="lang">${getLang() === 'en' ? 'English' : '한국어'}</button></div>`;
+}
+function bindSettings(sh: HTMLElement, reopen: () => void) {
+  sh.querySelectorAll<HTMLElement>('[data-t]').forEach(b => b.onclick = () => {
+    click();
+    const k = b.dataset.t!;
+    if (k === 'music') { save.settings.music = !save.settings.music; AUDIO.musicOn = save.settings.music; }
+    if (k === 'sfx') { save.settings.sfx = !save.settings.sfx; AUDIO.sfxOn = save.settings.sfx; }
+    if (k === 'lang') { const l: Lang = getLang() === 'en' ? 'ko' : 'en'; save.settings.lang = l; setLang(l); renderRecipes(); renderButtons(); }
+    AUDIO.apply(); writeSave(); refreshMute(); updateHUD(true); reopen();
+  });
+}
+function showUpgrades(back: () => void) {
+  const rows = UPGRADES.map(u => {
+    const lvl = save.upg[u.id] || 0;
+    const maxed = lvl >= u.max;
+    const cost = upgCost(u, lvl);
+    const pips = Array.from({ length: u.max }, (_, i) => `<span class="pip${i < lvl ? ' on' : ''}"></span>`).join('');
+    const name = t('upg' + u.id[0].toUpperCase() + u.id.slice(1));
+    return `<div class="upg"><i class="ic ic-up" style="font-size:1.4em"></i><div class="nm">${name}<div class="pips">${pips}</div></div>
+      <button class="btn gold" data-u="${u.id}" ${maxed || save.shards < cost ? 'disabled' : ''}>${maxed ? t('max') : `<i class="ic ic-gem"></i>${cost}`}</button></div>`;
+  }).join('');
+  openModal(`<h2>${t('upgrades')}</h2><div class="gemline"><i class="ic ic-gem"></i><b id="gemCount">${save.shards}</b></div>${rows}
+    <div class="note">${t('nextRun')}</div><button class="btn wide" data-a="back">${t('back')}</button>`, (sh) => {
+    sh.querySelectorAll<HTMLElement>('[data-u]').forEach(b => b.onclick = () => {
+      const u = UPGRADES.find(x => x.id === b.dataset.u)!;
+      const lvl = save.upg[u.id] || 0, cost = upgCost(u, lvl);
+      if (lvl >= u.max || save.shards < cost) return;
+      save.shards -= cost; save.upg[u.id] = lvl + 1; writeSave();
+      AUDIO.unlock(); AUDIO.play('merge', lvl + 1);
+      showUpgrades(back);
+    });
+    sh.querySelector<HTMLElement>('[data-a=back]')!.onclick = () => { click(); back(); };
+  });
+}
+
+// ---- skill pick (after each boss) ----
+function startSkillFlow() {
+  S.mode = 'skill'; refreshGameplay();
+  S.rerollAdUsed = false;
+  midgame(() => { S.offer = game.offerCards(); showSkills(); });
+}
+function cardHTML(id: string) {
+  const c = CARDS.find(x => x.id === id)!;
+  const lv = game.lvl(id);
+  let ic: string;
+  if (c.icon === 'gold') ic = `<div class="cicon"><i class="ic ic-coin big"></i></div>`;
+  else if (c.icon === 'core') ic = `<div class="cicon"><i class="ic ic-core big"></i></div>`;
+  else if (c.icon === 'all') ic = `<div class="cicon"><img src="${JOKER_ICON}" alt=""></div>`;
+  else ic = `<img src="${icon(c.icon as Col)}" alt="">`;
+  return `<button class="card r${c.rarity}" data-c="${id}">${ic}<div>${t('c_' + id)}</div><div class="lv">${t('level')} ${lv} → ${lv + 1}</div></button>`;
+}
+function rerollCost() { return 40 + 30 * game.stats.bosses; }
+function showSkills() {
+  if (!S.offer.length) { finishSkills(); return; }
+  const canTakeAll = !S.takeAllUsed && S.offer.length > 1;
+  openModal(`<h2>${t('pickSkill')}</h2><div class="cards">${S.offer.map(cardHTML).join('')}</div>
+    <div class="btnrow">
+      ${!S.rerollAdUsed ? `<button class="btn ad${SDK.adblock ? ' blocked' : ''}" data-a="radd"><i class="ic ic-ad"></i><i class="ic ic-reroll"></i>${t('reroll')}</button>` : ''}
+      <button class="btn gold" data-a="rgold" ${game.gold < rerollCost() ? 'disabled' : ''}><i class="ic ic-reroll"></i>${t('reroll')} <i class="ic ic-coin"></i>${rerollCost()}</button>
+      ${canTakeAll ? `<button class="btn ad${SDK.adblock ? ' blocked' : ''}" data-a="all"><i class="ic ic-ad"></i>${t('takeAll')}</button>` : ''}
+    </div>`, (sh) => {
+    sh.querySelectorAll<HTMLElement>('[data-c]').forEach(b => b.onclick = () => {
+      AUDIO.unlock(); AUDIO.play('card');
+      game.takeCard(b.dataset.c!); finishSkills();
+    });
+    const radd = sh.querySelector<HTMLElement>('[data-a=radd]');
+    if (radd) radd.onclick = () => {
+      if (SDK.adblock) { toast(t('adblock')); return; }
+      rewarded(() => { S.rerollAdUsed = true; S.offer = game.offerCards(); showSkills(); });
+    };
+    sh.querySelector<HTMLElement>('[data-a=rgold]')!.onclick = () => {
+      if (game.gold < rerollCost()) return;
+      game.gold -= rerollCost(); click(); S.offer = game.offerCards(); showSkills(); updateHUD();
+    };
+    const all = sh.querySelector<HTMLElement>('[data-a=all]');
+    if (all) all.onclick = () => {
+      if (SDK.adblock) { toast(t('adblock')); return; }
+      const offer = [...S.offer];
+      rewarded(() => { S.takeAllUsed = true; offer.forEach(id => game.takeCard(id)); finishSkills(); });
+    };
+  });
+}
+function finishSkills() {
+  closeModal();
+  game.resumeAfterSkill();
+  S.mode = 'play'; refreshGameplay(); updateHUD(true);
+}
+
+// ---- game over ----
+function endRunAwardShards(mult = 1) {
+  const earned = game.shardsEarned(mult);
+  const delta = Math.max(0, earned - S.shardsAwarded);
+  S.shardsAwarded = earned;
+  save.shards += delta; save.totalShards += delta;
+  return delta;
+}
+function onGameOver() {
+  S.mode = 'over'; refreshGameplay();
+  vs.drag = null; down = null; hideTip();
+  AUDIO.play('over');
+  endRunAwardShards();
+  save.runs++;
+  if (game.wave > save.best) save.best = game.wave;
+  writeSave();
+  setTimeout(showGameOver, 700);
+}
+function reviveCost() { return 30 + 3 * game.wave; }
+function showGameOver() {
+  if (S.mode !== 'over') return;
+  const canRevive = !game.revived;
+  const mins = Math.floor(game.realTime / 60), secs = Math.floor(game.realTime % 60);
+  openModal(`<h2>${t('gameOver')}</h2>
+    <div class="stat"><span>${t('reached')}<br><span class="big">${game.wave}</span></span><span>${t('best')}<br><span class="big">${save.best}</span></span></div>
+    <div class="note">⏱ ${mins}:${String(secs).padStart(2, '0')} · ✕${game.stats.kills} · ★${game.stats.maxTier}</div>
+    <div class="gemline">${t('shardsEarned')} <i class="ic ic-gem"></i><b>+${S.shardsAwarded}</b> <span class="note">(<i class="ic ic-gem"></i>${save.shards})</span></div>
+    ${canRevive ? `<div class="btnrow">
+      <button class="btn ad${SDK.adblock ? ' blocked' : ''}" data-a="revad"><i class="ic ic-ad"></i>${t('revive')}<span class="sub">${t('reviveDesc')}</span></button>
+      <button class="btn gold" data-a="revgem" ${save.shards < reviveCost() ? 'disabled' : ''}>${t('revive')} <i class="ic ic-gem"></i>${reviveCost()}</button></div>` : ''}
+    ${!S.doubled ? `<button class="btn ad wide${SDK.adblock ? ' blocked' : ''}" data-a="dbl"><i class="ic ic-ad"></i>${t('double')} <i class="ic ic-gem"></i>+${game.shardsEarned()}</button>` : ''}
+    <div class="btnrow"><button class="btn" data-a="upg"><i class="ic ic-up"></i>${t('upgrades')}</button>
+    <button class="btn gold" data-a="again"><i class="ic ic-play"></i>${t('playAgain')}</button></div>`, (sh) => {
+    const revad = sh.querySelector<HTMLElement>('[data-a=revad]');
+    if (revad) revad.onclick = () => { if (SDK.adblock) { toast(t('adblock')); return; } rewarded(() => doRevive()); };
+    const revgem = sh.querySelector<HTMLElement>('[data-a=revgem]');
+    if (revgem) revgem.onclick = () => {
+      if (save.shards < reviveCost()) return;
+      save.shards -= reviveCost(); writeSave(); doRevive();
+    };
+    const dbl = sh.querySelector<HTMLElement>('[data-a=dbl]');
+    if (dbl) dbl.onclick = () => {
+      if (SDK.adblock) { toast(t('adblock')); return; }
+      rewarded(() => {
+        S.doubled = true;
+        const extra = game.shardsEarned();
+        save.shards += extra; save.totalShards += extra; S.shardsAwarded += extra; writeSave();
+        showGameOver();
+      });
+    };
+    sh.querySelector<HTMLElement>('[data-a=upg]')!.onclick = () => { click(); showUpgrades(showGameOver); };
+    sh.querySelector<HTMLElement>('[data-a=again]')!.onclick = () => { click(); closeModal(); midgame(() => newRun()); };
+  });
+}
+function doRevive() {
+  if (!game.revive()) return;
+  // shards already granted for this run stay granted; later earnings add the difference only
+  closeModal();
+  S.mode = 'play'; refreshGameplay(); AUDIO.play('revive'); updateHUD(true);
+}
+
+// ------------------------------------------------------------------ toast
+function toast(msg: string) {
+  const el = document.createElement('div');
+  el.className = 'toast'; el.textContent = msg;
+  $('toast').appendChild(el);
+  setTimeout(() => el.remove(), 2700);
+}
+
+// ------------------------------------------------------------------ main loop
+let last = performance.now();
+let hudT = 0;
+function frame(now: number) {
+  const dt = Math.min(0.05, (now - last) / 1000);
+  last = now;
+  const running = S.mode === 'play' && !S.adActive && !S.focusLost;
+  if (running) {
+    game.update(dt);
+    if (S.boostLeft > 0) { S.boostLeft -= dt; if (S.boostLeft <= 0) { S.boostLeft = 0; applySpeed(); } }
+  }
+  for (const ev of game.events) handleEvent(ev);
+  game.events.length = 0;
+  // tutorial guidance
+  if (S.tut === 1 && running) {
+    const m = game.hasMergeAvailable();
+    vs.finger = m ? { a: m[0], b: m[1] } : null;
+    if (!m) S.tut = 2;
+  } else vs.finger = null;
+  if (S.tut === 2 && running) {
+    const b = $('btnSummon').getBoundingClientRect();
+    vs.fingerPt = { x: b.left + b.width * 0.55, y: b.top + b.height * 0.45 };
+  } else vs.fingerPt = null;
+  $('btnSkipTut').classList.toggle('hidden', S.tut === 0 || !running);
+  R.draw(game, vs, running ? dt : dt * 0.25);
+  hudT -= dt;
+  if (hudT <= 0 || hudDirty) { hudT = 0.1; hudDirty = false; updateHUD(); }
+  requestAnimationFrame(frame);
+}
+function handleEvent(ev: Ev) {
+  R.consume(ev, game);
+  switch (ev.t) {
+    case 'shoot': {
+      const m: Partial<Record<Col, Parameters<typeof AUDIO.play>[0]>> = { R: 'fire', B: 'beam', Y: 'zap', O: 'zap', G: 'pool', P: 'void', K: 'execute' };
+      const s = m[ev.col]; if (s) AUDIO.play(s);
+      break;
+    }
+    case 'laser': AUDIO.play('laser'); break;
+    case 'boom': AUDIO.play('boom'); break;
+    case 'kill': AUDIO.play('kill'); break;
+    case 'merge': AUDIO.play(ev.kind === 'prism' ? 'prism' : ev.kind === 'fusion' ? 'fusion' : 'merge', ev.tier); break;
+    case 'core': AUDIO.play('core'); break;
+    case 'bossspawn': AUDIO.play('boss'); AUDIO.intense = true; toast(t('bossWave')); break;
+    case 'bosskill': AUDIO.play('prism'); SDK.happytime(); AUDIO.intense = game.bossAlive; break;
+    case 'wave': AUDIO.play('wave'); if (ev.boss) R.text(3.5, 3.6, t('bossWave'), '#ff7aa0', 0.9, 1.6); else R.text(3.5, 3.6, `${t('wave')} ${ev.n}`, '#ffffff', 0.8, 1.2); break;
+    case 'waveclear': AUDIO.play('coin'); R.text(3.5, 4.3, `+${ev.bonus}`, '#ffd84a', 0.6, 1.0); if (game.pendingSkill) setTimeout(startSkillFlow, 900); break;
+    case 'over': onGameOver(); break;
+    case 'gold': AUDIO.play('coin'); break;
+  }
+}
+
+// ------------------------------------------------------------------ test hooks (?test=1 only)
+function exposeTestHooks() {
+  (window as unknown as Record<string, unknown>).__cf = {
+    get game() { return game; }, S, save, vs,
+    cellScreen: (i: number) => R.cellScreen(i),
+    sdk: SDK, audio: AUDIO,
+    setWave(n: number) { game.wave = n - 1; game.phase = 'break'; game.phaseT = 0; },
+    killAll() { for (const e of game.enemies) if (e.alive) game.kill(e); },
+    leak(n: number) { game.coreHp = Math.max(1, n); },
+    gold(n: number) { game.gold = n; },
+  };
+}
+
+boot().catch(e => { console.error(e); });

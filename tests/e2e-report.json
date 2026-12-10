@@ -1,0 +1,92 @@
+{
+  "date": "2026-12-10T13:59:27.963Z",
+  "passed": 17,
+  "total": 17,
+  "results": [
+    {
+      "name": "boots straight into wave 1 with no console errors (desktop 1216x684)",
+      "ok": true,
+      "ms": 4807
+    },
+    {
+      "name": "tutorial: finger guides the first merge within 5s, then points at Summon",
+      "ok": true,
+      "ms": 1422
+    },
+    {
+      "name": "merge rules: fusion (R+Y=O), prism (O+B=W, O+G=K), joker, invalid swap",
+      "ok": true,
+      "ms": 195
+    },
+    {
+      "name": "waves progress and every 5th wave is a boss; boss kill -> happytime -> midgame -> 3 skill cards",
+      "ok": true,
+      "ms": 56490
+    },
+    {
+      "name": "rewarded 2x speed during wave break: mutes during ad, grants 3 min of 2x",
+      "ok": true,
+      "ms": 12892
+    },
+    {
+      "name": "ad failure (unfilled) never blocks progress and gives no reward",
+      "ok": true,
+      "ms": 11739
+    },
+    {
+      "name": "adblock: rewarded buttons marked blocked and give no reward; game fully playable",
+      "ok": true,
+      "ms": 11437
+    },
+    {
+      "name": "game over -> shards saved -> revive (rewarded) -> game over again -> play again (midgame) resets run",
+      "ok": true,
+      "ms": 16652
+    },
+    {
+      "name": "meta upgrades: buy with shards, persists across reload, applies to the next run",
+      "ok": true,
+      "ms": 638
+    },
+    {
+      "name": "pause on blur/visibility; tap to resume; pause menu stops gameplay",
+      "ok": true,
+      "ms": 3165
+    },
+    {
+      "name": "language: English by default, Korean toggle in settings persists",
+      "ok": true,
+      "ms": 2096
+    },
+    {
+      "name": "SDK muteAudio setting is respected (?muteAudio=true)",
+      "ok": true,
+      "ms": 191
+    },
+    {
+      "name": "mobile portrait 390x844: touch drag merges, summon tap works, no overflow",
+      "ok": true,
+      "ms": 4746
+    },
+    {
+      "name": "mobile landscape 800x450 and tablet 1080x607 layouts",
+      "ok": true,
+      "ms": 7669
+    },
+    {
+      "name": "desktop iframe sizes (907x510 inside an iframe, 1920x1080)",
+      "ok": true,
+      "ms": 6620
+    },
+    {
+      "name": "real CrazyGames SDK (local environment on localhost): init, events, rewarded ad callbacks never freeze the game",
+      "ok": true,
+      "ms": 16813
+    },
+    {
+      "name": "soak: 75s at 2x with bot merges, no errors, stable frame loop",
+      "ok": true,
+      "ms": 88679
+    }
+  ]
+}
