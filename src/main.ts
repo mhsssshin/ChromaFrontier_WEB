@@ -109,8 +109,23 @@ function newRun(first = false, run: { map?: string; daily?: boolean } = { map: S
 }
 
 // ------------------------------------------------------------------ layout
+/** what the current layout was computed for; frame() re-runs layout() whenever any of it changes */
+let laidOut = { W: 0, H: 0, dpr: 0 };
+function viewSize() {
+  // the game fills its (iframe) window; innerWidth/innerHeight is the layout viewport we position against
+  const W = Math.round(window.innerWidth || document.documentElement.clientWidth || 0);
+  const H = Math.round(window.innerHeight || document.documentElement.clientHeight || 0);
+  return { W, H, dpr: window.devicePixelRatio || 1 };
+}
+function layoutIfChanged() {
+  const v = viewSize();
+  if (v.W !== laidOut.W || v.H !== laidOut.H || v.dpr !== laidOut.dpr) layout();
+}
 function layout() {
-  const W = window.innerWidth, H = window.innerHeight;
+  const v = viewSize();
+  const W = v.W, H = v.H;
+  if (W < 1 || H < 1) return; // collapsed/hidden iframe: try again on the next resize/frame
+  laidOut = v;
   land = W / H >= 1.1;
   document.body.classList.toggle('land', land);
   document.body.classList.toggle('port', !land);
@@ -136,14 +151,23 @@ function layout() {
     Object.assign(ctl.style, { left: (W - rightW - pad) + 'px', top: hudH + pad + 'px', width: rightW + 'px', height: (H - hudH - pad * 2) + 'px' });
   } else {
     const ctlH = Math.round(Math.min(H * 0.15, u * 7));
-    const recH = Math.round(Math.min(H * 0.16, u * 8));
+    let recH = Math.round(Math.min(H * 0.16, u * 8));
     const breakH = Math.round(u * 3.2);
-    const availH = H - hudH - ctlH - recH - breakH - pad * 4;
     const availW = W - pad * 2;
-    cs = Math.min(availW / WORLD_W, availH / WORLD_H);
+    // the portal and the core glow reach ~0.4 world units past the board edge: keep them on screen
+    const csW = availW / (WORLD_W + 0.8);
+    // tall phones (board limited by width): give part of the leftover height to bigger recipe icons
+    const slack0 = H - hudH - ctlH - recH - breakH - pad * 4 - csW * WORLD_H;
+    if (slack0 > 0) recH += Math.round(Math.min(slack0 * 0.35, u * 3));
+    const availH = H - hudH - ctlH - recH - breakH - pad * 4;
+    cs = Math.min(csW, availH / WORLD_H);
     bx = (W - cs * WORLD_W) / 2;
-    by = hudH + pad + (availH - cs * WORLD_H) / 2;
-    Object.assign(rec.style, { left: pad + 'px', top: (H - ctlH - recH - pad * 2 - breakH) + 'px', width: (W - pad * 2) + 'px', height: recH + 'px' });
+    // tall phones: keep board + recipes together as one block (v1.1.0 floated the board alone in the
+    // middle of a big empty band) and split the leftover height 40/60 above/below it
+    const spare = Math.max(0, availH - cs * WORLD_H);
+    by = hudH + pad + spare * 0.4;
+    const recTop = Math.round(Math.min(H - ctlH - recH - pad * 2 - breakH, by + cs * WORLD_H + pad));
+    Object.assign(rec.style, { left: pad + 'px', top: recTop + 'px', width: (W - pad * 2) + 'px', height: recH + 'px' });
     rec.style.setProperty('--ri', Math.floor(Math.min((W - pad * 4) / 13.8, recH / 3.7)) + 'px');
     Object.assign(ctl.style, { left: pad + 'px', top: (H - ctlH - pad) + 'px', width: (W - pad * 2) + 'px', height: ctlH + 'px' });
   }
@@ -373,10 +397,16 @@ function bindInput() {
   document.addEventListener('dblclick', e => e.preventDefault());
   // iOS: resume audio after an interruption, inside a user gesture
   document.addEventListener('touchend', () => { if (AUDIO.ctx && AUDIO.ctx.state !== 'running' && !AUDIO.hidden) AUDIO.ctx.resume().catch(() => { }); });
+  // Foldables fire several resizes while folding/unfolding, CrazyGames resizes its iframe after load and
+  // DPR can change without a resize: listen to everything and also re-check every frame.
   window.addEventListener('resize', () => layout());
+  window.addEventListener('orientationchange', () => { layout(); setTimeout(layout, 250); });
+  window.visualViewport?.addEventListener('resize', () => layoutIfChanged());
+  if (typeof ResizeObserver !== 'undefined') new ResizeObserver(() => layoutIfChanged()).observe(document.documentElement);
+  window.addEventListener('pageshow', () => { R.cachesDirty = true; layout(); });
   // pause when the tab is hidden or the game loses focus
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden) loseFocus(); else { AUDIO.hidden = false; AUDIO.apply(); }
+    if (document.hidden) loseFocus(); else { AUDIO.hidden = false; AUDIO.apply(); R.cachesDirty = true; layoutIfChanged(); }
   });
   window.addEventListener('blur', loseFocus);
   $('resumeOverlay').addEventListener('pointerdown', (e) => {
@@ -739,6 +769,7 @@ function frame(now: number) {
     fd.style.top = (vs.fingerPt.y - sz * 0.05 + Math.sin(k * Math.PI * 2) * 6) + 'px';
     fd.style.transform = k > 0.5 ? 'scale(0.9)' : '';
   } else fd.classList.add('hidden');
+  layoutIfChanged();
   R.draw(game, vs, running ? dt : dt * 0.25);
   hudT -= dt;
   if (hudT <= 0 || hudDirty) { hudT = 0.1; hudDirty = false; updateHUD(); }
@@ -766,13 +797,13 @@ function handleEvent(ev: Ev) {
     case 'bosskill': AUDIO.play('prism'); SDK.happytime(); AUDIO.intense = game.bossAlive; break;
     case 'wave':
       AUDIO.play('wave');
-      if (ev.boss) R.text(3.5, 3.6, t('bossWave'), '#ff7aa0', 0.9, 1.6); else R.text(3.5, 3.6, `${t('wave')} ${ev.n}`, '#ffffff', 0.8, 1.2);
+      if (ev.boss) R.banner(t('bossWave'), '#ff7aa0', 0.9, 1.6); else R.banner(`${t('wave')} ${ev.n}`, '#ffffff', 0.8, 1.2);
       // one-time color-affinity lesson on the first crested wave
       if (game.waveAff && !save.hints.aff) { save.hints.aff = true; writeSave(); hintToast(game.waveAff); }
       break;
     case 'bossphase': AUDIO.play(ev.kind === 'shift' ? 'prism' : 'boss'); break;
     case 'shieldbreak': AUDIO.play('boom'); break;
-    case 'waveclear': AUDIO.play('coin'); R.text(3.5, 4.3, `+${ev.bonus}`, '#ffd84a', 0.6, 1.0); if (game.pendingSkill) setTimeout(startSkillFlow, 900); break;
+    case 'waveclear': AUDIO.play('coin'); R.text(3.5, 5.0, `+${ev.bonus}`, '#ffd84a', 0.6, 1.0); if (game.pendingSkill) setTimeout(startSkillFlow, 900); break;
     case 'over': onGameOver(); break;
     case 'gold': AUDIO.play('coin'); break;
   }
@@ -783,6 +814,8 @@ function exposeTestHooks() {
   (window as unknown as Record<string, unknown>).__cf = {
     get game() { return game; }, S, save, vs,
     cellScreen: (i: number) => R.cellScreen(i),
+    get R() { return R; },
+    layoutInfo: () => ({ W: R.W, H: R.H, dpr: R.dpr, bx: R.bx, by: R.by, cs: R.cs, cvW: R.cv.width, cvH: R.cv.height, rebuilds: R.rebuilds, banners: R.banners.map(b => b.s) }),
     sdk: SDK, audio: AUDIO,
     setWave(n: number) { game.wave = n - 1; game.phase = 'break'; game.phaseT = 0; },
     killAll() { for (const e of game.enemies) if (e.alive) game.kill(e); },

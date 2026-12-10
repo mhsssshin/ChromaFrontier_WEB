@@ -1,128 +1,137 @@
 {
-  "date": "2026-12-10T21:55:33.972Z",
-  "note": "run in 5 chunks with ONLY= (sandbox 2-min command limit) against the final v1.1.0 dist build",
-  "passed": 24,
-  "total": 24,
+  "date": "2026-12-10T22:45:10.906Z",
+  "passed": 26,
+  "total": 26,
   "results": [
     {
       "name": "boots straight into wave 1 with no console errors (desktop 1216x684)",
       "ok": true,
-      "ms": 4828
+      "ms": 4778
     },
     {
       "name": "tutorial: first merge < 5s, two guided summons (Yellow, Red), then a guided first fusion (Orange)",
       "ok": true,
-      "ms": 3429
-    },
-    {
-      "name": "language: English by default, Korean toggle in settings persists",
-      "ok": true,
-      "ms": 2306
-    },
-    {
-      "name": "mobile portrait 390x844: touch drag merges, summon tap works, no overflow",
-      "ok": true,
-      "ms": 4698
-    },
-    {
-      "name": "skill cards show rarity + archetype; no midgame ad in the first 3 minutes of a session",
-      "ok": true,
-      "ms": 6648
-    },
-    {
-      "name": "mobile portrait 390x844: crested wave preview, skill cards and game-over sheet fit and stay readable",
-      "ok": true,
-      "ms": 13340
+      "ms": 3222
     },
     {
       "name": "merge rules: fusion (R+Y=O), prism (O+B=W, O+G=K), joker, invalid swap",
       "ok": true,
-      "ms": 299
-    },
-    {
-      "name": "color affinity: weak x2 (complement), resist x0.5 (own color), WEAK label, lightning shatters shields, splitters split",
-      "ok": true,
-      "ms": 251
-    },
-    {
-      "name": "bosses: King summons at 60%, Shifter changes color at 75%, Bulwark re-shields at 66%; boss rotation 5/10/15",
-      "ok": true,
-      "ms": 1290
-    },
-    {
-      "name": "maps: Crossing/Twin Gates lock behind progress, have path-blocked cells and Prism tiles; unlock via best wave",
-      "ok": true,
-      "ms": 9526
-    },
-    {
-      "name": "daily challenge: same seed/modifiers per day, deterministic waves, best + reward + streak saved",
-      "ok": true,
-      "ms": 984
-    },
-    {
-      "name": "save migration: a v1.0 save keeps shards/upgrades/best and gains maps + missions",
-      "ok": true,
-      "ms": 415
+      "ms": 263
     },
     {
       "name": "waves progress and every 5th wave is a boss; boss kill -> happytime -> midgame -> 3 skill cards",
       "ok": true,
-      "ms": 43455
+      "ms": 43374
     },
     {
       "name": "rewarded 2x speed during wave break: mutes during ad, grants 3 min of 2x",
       "ok": true,
-      "ms": 10949
+      "ms": 10885
     },
     {
       "name": "ad failure (unfilled) never blocks progress and gives no reward",
       "ok": true,
-      "ms": 9546
+      "ms": 9625
     },
     {
       "name": "adblock: rewarded buttons marked blocked and give no reward; game fully playable",
       "ok": true,
-      "ms": 9441
+      "ms": 9378
     },
     {
       "name": "game over -> shards saved -> revive (rewarded) -> game over again -> play again (midgame) resets run",
       "ok": true,
-      "ms": 16671
+      "ms": 16664
     },
     {
       "name": "meta upgrades: buy with shards, persists across reload, applies to the next run",
       "ok": true,
-      "ms": 726
+      "ms": 683
     },
     {
       "name": "pause on blur/visibility; tap to resume; pause menu stops gameplay",
       "ok": true,
-      "ms": 3200
+      "ms": 3220
+    },
+    {
+      "name": "language: English by default, Korean toggle in settings persists",
+      "ok": true,
+      "ms": 2287
     },
     {
       "name": "SDK muteAudio setting is respected (?muteAudio=true)",
       "ok": true,
-      "ms": 214
+      "ms": 239
+    },
+    {
+      "name": "mobile portrait 390x844: touch drag merges, summon tap works, no overflow",
+      "ok": true,
+      "ms": 4699
     },
     {
       "name": "mobile landscape 800x450 and tablet 1080x607 layouts",
       "ok": true,
-      "ms": 7743
+      "ms": 7656
     },
     {
       "name": "desktop iframe sizes (907x510 inside an iframe, 1920x1080)",
       "ok": true,
-      "ms": 6722
+      "ms": 6699
     },
     {
       "name": "real CrazyGames SDK (local environment on localhost): init, events, rewarded ad callbacks never freeze the game",
       "ok": true,
-      "ms": 14869
+      "ms": 14826
+    },
+    {
+      "name": "color affinity: weak x2 (complement), resist x0.5 (own color), WEAK label, lightning shatters shields, splitters split",
+      "ok": true,
+      "ms": 238
+    },
+    {
+      "name": "bosses: King summons at 60%, Shifter changes color at 75%, Bulwark re-shields at 66%; boss rotation 5/10/15",
+      "ok": true,
+      "ms": 1278
+    },
+    {
+      "name": "maps: Crossing/Twin Gates lock behind progress, have path-blocked cells and Prism tiles; unlock via best wave",
+      "ok": true,
+      "ms": 9498
+    },
+    {
+      "name": "daily challenge: same seed/modifiers per day, deterministic waves, best + reward + streak saved",
+      "ok": true,
+      "ms": 994
+    },
+    {
+      "name": "save migration: a v1.0 save keeps shards/upgrades/best and gains maps + missions",
+      "ok": true,
+      "ms": 424
+    },
+    {
+      "name": "skill cards show rarity + archetype; no midgame ad in the first 3 minutes of a session",
+      "ok": true,
+      "ms": 6636
+    },
+    {
+      "name": "mobile portrait 390x844: crested wave preview, skill cards and game-over sheet fit and stay readable",
+      "ok": true,
+      "ms": 13264
+    },
+    {
+      "name": "v1.1.1 mobile/foldable viewports in a CrazyGames-style iframe (resized after load): board, grid, HUD, pixels",
+      "ok": true,
+      "ms": 8070
+    },
+    {
+      "name": "v1.1.1 mid-game fold/unfold + GPU cache loss during BOSS DOWN -> next-wave banners: recovers, no black blobs, banners queued",
+      "ok": true,
+      "ms": 7290
     },
     {
       "name": "soak: 75s at 2x with bot merges, no errors, stable frame loop",
       "ok": true,
-      "ms": 98804
+      "ms": 78687
     }
   ]
 }

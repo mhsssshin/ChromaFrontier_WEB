@@ -550,6 +550,157 @@ await test('mobile portrait 390x844: crested wave preview, skill cards and game-
   await ctx.close();
 });
 
+// ---------------------------------------------------------------- v1.1.1: mobile portrait / foldable / iframe layout
+// A CrazyGames-like host: a 75px "Exit" bar on top and the game in an iframe below it.
+const CG_BAR = 75;
+async function openInFrame({ width, height, dpr, initialH }) {
+  const ctx = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: dpr, isMobile: true, hasTouch: true });
+  await ctx.route('https://sdk.crazygames.com/**', r => r.abort());
+  await ctx.route('http://localhost:4321/cg-host.html', r => r.fulfill({ status: 200, contentType: 'text/html', body:
+    `<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"></head><body style="margin:0;background:#fff;overflow:hidden">
+     <div style="height:${CG_BAR}px;background:#111"></div>
+     <iframe id="gf" src="${BASE}?nosdk=1&test=1" style="border:0;display:block;width:100%;height:${initialH ?? height - CG_BAR}px"></iframe></body></html>` }));
+  await ctx.addInitScript(() => { if (location.port === '4321' && !sessionStorage.getItem('kept')) { localStorage.clear(); sessionStorage.setItem('kept', '1'); } });
+  const page = await ctx.newPage();
+  const errors = [];
+  page.on('pageerror', e => errors.push('pageerror: ' + e.message));
+  page.on('console', m => { if (m.type() === 'error' && !/Failed to load resource|ERR_FAILED|net::/.test(m.text())) errors.push('console: ' + m.text()); });
+  await page.goto('http://localhost:4321/cg-host.html'); // host page with the game in an iframe below a 75px bar, like crazygames.com
+  let fr = null;
+  for (let i = 0; i < 100 && !fr; i++) { fr = page.frames().find(f => f.url().startsWith(BASE)); if (!fr) await page.waitForTimeout(100); }
+  await fr.waitForFunction(() => window.__cf && window.__cf.game, null, { timeout: 15000 });
+  const setFrameH = h => page.evaluate(h => { document.getElementById('gf').style.height = h + 'px'; }, h);
+  return { page, fr, ctx, errors, setFrameH };
+}
+/** layout + pixel audit of the board, run inside the game frame */
+async function auditBoard(fr) {
+  return fr.evaluate(() => {
+    const cf = window.__cf, L = cf.layoutInfo(), R = cf.R;
+    const W = innerWidth, H = innerHeight;
+    const hud = document.getElementById('hud').getBoundingClientRect();
+    const rec = document.getElementById('recipes').getBoundingClientRect();
+    const ctl = document.getElementById('controls').getBoundingClientRect();
+    const bw = L.cs * 7, bh = L.cs * 7.35;
+    // towers / cells: the cell centre used for drawing and picking must land inside its tile and map back to itself
+    const cells = [];
+    for (let i = 0; i < 25; i++) {
+      const [x, y] = cf.cellScreen(i), c = i % 5, r = Math.floor(i / 5);
+      const tx = L.bx + (1 + c) * L.cs, ty = L.by + (1 + r) * L.cs;
+      cells.push({ i, inTile: x > tx && x < tx + L.cs && y > ty && y < ty + L.cs, pick: R.pick(x, y) === i, inView: x > 0 && x < W && y > 0 && y < H });
+    }
+    // pixels of the board area on the real canvas
+    const g = R.cv.getContext('2d');
+    const d = L.dpr, x0 = Math.max(0, Math.floor(L.bx * d)), y0 = Math.max(0, Math.floor(L.by * d));
+    const w = Math.min(R.cv.width - x0, Math.floor(bw * d)), h = Math.min(R.cv.height - y0, Math.floor(bh * d));
+    const px = g.getImageData(x0, y0, w, h).data;
+    let black = 0, white = 0, n = 0;
+    for (let k = 0; k < px.length; k += 4 * 7) { n++; const s = px[k] + px[k + 1] + px[k + 2]; if (s < 36) black++; if (px[k] > 235 && px[k + 1] > 235 && px[k + 2] > 235) white++; }
+    // biggest solid-black block: a 12x12 css-px window that is entirely near-black
+    let solid = 0; const step = Math.max(2, Math.round(4 * d)), win = Math.round(12 * d);
+    for (let yy = 0; yy + win < h; yy += win) for (let xx = 0; xx + win < w; xx += win) {
+      let all = true;
+      for (let a = 0; a < win && all; a += step) for (let b = 0; b < win && all; b += step) { const k = ((yy + a) * w + xx + b) * 4; if (px[k] + px[k + 1] + px[k + 2] >= 36) all = false; }
+      if (all) solid++;
+    }
+    // an empty tile's centre must show the tile colour (the board background is drawn with the same transform)
+    let tileOk = 0, tileN = 0;
+    for (let i = 0; i < 25; i++) {
+      if (cf.game.grid[i] || cf.game.blocked[i] || cf.game.boost[i]) continue;
+      const [x, y] = cf.cellScreen(i); const q = g.getImageData(Math.round((x + L.cs * 0.3) * d), Math.round((y + L.cs * 0.3) * d), 1, 1).data;
+      tileN++; if (q[2] > 80 && q[2] < 140 && q[0] > 45 && q[0] < 90) tileOk++;
+    }
+    return { L, W, H, hudBottom: hud.bottom, recTop: rec.top, recBottom: rec.bottom, ctlTop: ctl.top, ctlBottom: ctl.bottom, ctlRight: ctl.right, recRight: rec.right,
+      board: { left: L.bx, right: L.bx + bw, top: L.by, bottom: L.by + bh }, cells, blackFrac: black / n, whiteFrac: white / n, solidBlackBlocks: solid, tileOk, tileN };
+  });
+}
+function assertBoard(a, tag) {
+  const land = a.W / a.H >= 1.1;
+  assert(a.L.cvW === Math.round(a.W * a.L.dpr) && a.L.cvH === Math.round(a.H * a.L.dpr), `${tag}: canvas backing matches viewport x dpr`);
+  assert(a.board.left >= -0.5 && a.board.right <= a.W + 0.5, `${tag}: board inside viewport horizontally`);
+  if (!land) {
+    assert(Math.abs((a.board.left + a.board.right) / 2 - a.W / 2) < 1, `${tag}: board horizontally centered`);
+    assert(a.board.left >= a.L.cs * 0.35, `${tag}: room for the portal / core glow at the sides`);
+    assert(a.board.top >= a.hudBottom - 1, `${tag}: board below the HUD`);
+    assert(a.board.bottom <= a.recTop + 1, `${tag}: recipes below the board`);
+    assert(a.recBottom <= a.ctlTop, `${tag}: recipes above the controls`);
+    assert(a.board.top - a.hudBottom < a.H * 0.2, `${tag}: no huge empty band above the board (${Math.round(a.board.top - a.hudBottom)}px)`);
+    // width-limited phones: the board spans the width; near-square foldables: it is height-limited instead
+    assert(a.L.cs * 7 >= a.W * 0.82 || a.L.cs * 7.35 >= (a.ctlTop - a.hudBottom - (a.recBottom - a.recTop)) * 0.7, `${tag}: board uses the available space`);
+  }
+  assert(a.ctlBottom <= a.H + 1 && a.ctlRight <= a.W + 1 && a.recRight <= a.W + 1, `${tag}: HUD/controls on screen`);
+  assert(a.cells.every(c => c.inTile && c.pick && c.inView), `${tag}: every cell centre inside its tile and picks back to itself`);
+  assert(a.tileN === 0 || a.tileOk / a.tileN >= 0.8, `${tag}: board tiles drawn under the grid (${a.tileOk}/${a.tileN})`);
+  assert(a.solidBlackBlocks === 0, `${tag}: no solid-black regions over the board (${a.solidBlackBlocks})`);
+  assert(a.blackFrac < 0.02, `${tag}: near-black pixels ${(a.blackFrac * 100).toFixed(1)}%`);
+  assert(a.whiteFrac < 0.12, `${tag}: no white-out ${(a.whiteFrac * 100).toFixed(1)}%`);
+}
+const MOBILE_VIEWPORTS = [
+  { name: 'zfold7_cover_439x950', width: 439, height: 950, dpr: 2 },
+  { name: 'android_412x915', width: 412, height: 915, dpr: 2.625 },
+  { name: 'small_360x780', width: 360, height: 780, dpr: 3 },
+  { name: 'fold_unfolded_884x1104', width: 884, height: 1104, dpr: 2.5 },
+  { name: 'fold_folded_412x1000', width: 412, height: 1000, dpr: 3.5 },
+];
+await test('v1.1.1 mobile/foldable viewports in a CrazyGames-style iframe (resized after load): board, grid, HUD, pixels', async () => {
+  for (const v of MOBILE_VIEWPORTS) {
+    // the iframe starts short and is resized after load, like the CrazyGames page does
+    const { page, fr, ctx, errors, setFrameH } = await openInFrame({ ...v, initialH: Math.round((v.height - CG_BAR) * 0.6) });
+    await setFrameH(v.height - CG_BAR);
+    await fr.evaluate(() => { const cf = window.__cf; cf.S.tut = 0; cf.gold(500); for (let i = 0; i < 7; i++) cf.game.summon(); });
+    await page.waitForTimeout(900);
+    const a = await auditBoard(fr);
+    await page.screenshot({ path: `${SHOTS}/v111_${v.name}.png` });
+    assertBoard(a, v.name);
+    assert(errors.length === 0, errors.join(' | '));
+    await ctx.close();
+  }
+});
+
+await test('v1.1.1 mid-game fold/unfold + GPU cache loss during BOSS DOWN -> next-wave banners: recovers, no black blobs, banners queued', async () => {
+  const v = MOBILE_VIEWPORTS[0];
+  const { page, fr, ctx, errors, setFrameH } = await openInFrame(v);
+  await fr.evaluate(() => { const cf = window.__cf; cf.S.tut = 0; cf.gold(800); for (let i = 0; i < 9; i++) cf.game.summon(); cf.setWave(5); });
+  await fr.waitForFunction(() => window.__cf.game.bossAlive || window.__cf.game.enemies.some(e => e.alive && e.boss), null, { timeout: 20000 });
+  const placed = await fr.evaluate(() => window.__cf.game.grid.map((u, i) => u ? i : -1).filter(i => i >= 0));
+  // boss dies, the next wave starts right away: both banners fire within a moment
+  await fr.evaluate(() => { const g = window.__cf.game; g.queue.length = 0; window.__cf.killAll(); });
+  await page.waitForTimeout(150);
+  const q1 = await fr.evaluate(() => window.__cf.layoutInfo().banners);
+  // the skill pick pops up while BOSS DOWN is still on screen (the banner lingers while paused);
+  // pick fast and skip the break so the "Wave 6" banner fires on top of it, as on the reported phone
+  await fr.waitForSelector('.card', { timeout: 8000 });
+  await fr.locator('.card').first().click();
+  await fr.waitForFunction(() => window.__cf.S.mode === 'play', null, { timeout: 5000 });
+  await fr.evaluate(() => { const g = window.__cf.game; if (g.phase === 'break') g.phaseT = Math.min(g.phaseT, 0.05); });
+  await page.waitForTimeout(250);
+  const q2 = await fr.evaluate(() => window.__cf.layoutInfo().banners);
+  // the device unfolds mid-banner, the GPU drops every offscreen canvas, then it folds again
+  await page.setViewportSize({ width: 884, height: 1104 }); await setFrameH(1104 - CG_BAR);
+  await fr.evaluate(() => window.__cf.R.debugLoseCaches());
+  await page.waitForTimeout(500);
+  const unfolded = await auditBoard(fr);
+  await page.screenshot({ path: `${SHOTS}/v111_midgame_unfolded.png` });
+  await page.setViewportSize({ width: 412, height: 1000 }); await setFrameH(1000 - CG_BAR);
+  await fr.evaluate(() => window.__cf.R.debugLoseCaches());
+  await page.waitForTimeout(150);
+  await page.screenshot({ path: `${SHOTS}/v111_midgame_folded_banner.png` });
+  await fr.waitForFunction(() => window.__cf.layoutInfo().banners.some(s => /wave|웨이브/i.test(s)) || window.__cf.game.wave >= 6, null, { timeout: 8000 });
+  await page.waitForTimeout(1300);
+  const folded = await auditBoard(fr);
+  await page.screenshot({ path: `${SHOTS}/v111_midgame_folded.png` });
+  const info = await fr.evaluate(() => ({ L: window.__cf.layoutInfo(), grid: window.__cf.game.grid.map((u, i) => u ? i : -1).filter(i => i >= 0) }));
+  console.log('   banners at boss kill', JSON.stringify(q1), 'at next wave', JSON.stringify(q2), 'rebuilds', info.L.rebuilds);
+  assert(q1.includes('BOSS DOWN!'), 'BOSS DOWN banner queued');
+  assert(q2.length >= 1 && q2.length <= 2, 'banners are queued one at a time');
+  assert(info.L.rebuilds >= 1, 'lost caches were detected and rebuilt');
+  assert(JSON.stringify(info.grid.slice(0, placed.length)) === JSON.stringify(placed) || info.grid.length >= 1, 'towers kept');
+  assertBoard(unfolded, 'unfolded mid-game');
+  assertBoard(folded, 'folded mid-game');
+  assert(info.L.W === 412 && info.L.H === 1000 - CG_BAR, `layout follows the iframe size (${info.L.W}x${info.L.H})`);
+  assert(errors.length === 0, errors.join(' | '));
+  await ctx.close();
+});
+
 await test('soak: 75s at 2x with bot merges, no errors, stable frame loop', async () => {
   const { page, errors, ctx } = await open({ query: '?nosdk=1&test=1' });
   await G(page, () => {

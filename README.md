@@ -15,6 +15,13 @@ It is a web reimagining of the original *Chroma Frontier* (R/B/Y element identit
 | **Maps + Daily Challenge** | **Chroma Shifter boss** | **Game over: cause, missions, unlocks** |
 | ![](docs/screens/desktop_maps_daily.jpg) | ![](docs/screens/desktop_boss_shifter.jpg) | ![](docs/screens/mobile_game_over.jpg) |
 
+## v1.1.1 (mobile rendering fix)
+- Fixed a mobile-portrait rendering corruption seen on Android (Galaxy Z Fold7, CrazyGames): every frame now starts from a cleared, opaque canvas; offscreen caches (board background, enemy sprites) are checked and rebuilt after a GPU context loss / tab switch / fold-unfold.
+- Layout re-runs on every resize source (window, visualViewport, orientation, ResizeObserver, DPR change, per-frame size check); canvas backing store capped for big foldables.
+- Center banners (Wave N, BOSS DOWN!, boss phases) are queued so they never overlap and are scaled to stay inside the board.
+- Portrait: board keeps the portal/core on screen and sits with the recipes as one block (less empty space above the board).
+- New e2e checks: 5 phone/foldable viewports inside a CrazyGames-style iframe resized after load, and a mid-game fold/unfold + cache-loss + BOSS DOWN/next-wave banner test with pixel sampling.
+
 ## What's new in v1.1 (depth & replay)
 
 | Player-facing feature | What it does |
@@ -37,7 +44,7 @@ It is a web reimagining of the original *Chroma Frontier* (R/B/Y element identit
 ```bash
 npm install
 npm run dev          # http://localhost:5173  (real SDK runs in "local" mode on localhost)
-npm run build        # typecheck -> dist/ -> release/chroma-frontier-web-v1.1.0.zip
+npm run build        # typecheck -> dist/ -> release/chroma-frontier-web-v1.1.1.zip
 npm test             # headless Playwright QA against dist/ (needs `npx playwright install chromium`)
 npm run balance      # bots play the real simulation (casual + reasonable), prints the wave distribution per meta level/map
 ```
@@ -115,7 +122,7 @@ Technical (verified, see `tests/QA_CHECKLIST.md`):
 - [x] Pause on tab hide / blur, plus an iOS `AudioContext.resume()` on `touchend`.
 
 What **you** need to do in the [Developer Portal](https://developer.crazygames.com/):
-1. Create the game → upload `release/chroma-frontier-web-v1.1.0.zip` as **HTML5** (index.html at the zip root).
+1. Create the game → upload `release/chroma-frontier-web-v1.1.1.zip` as **HTML5** (index.html at the zip root).
 2. Settings: orientation **both**, mobile **yes**; **Progress save: "Yes, using the Data module"**.
 3. Paste the description/controls/tags from `store_assets/listing.md`; upload the 3 covers (1920×1080, 800×1200, 800×800) and the 2 preview videos (`preview_landscape_1920x1080.mp4`, `preview_portrait_1080x1620.mp4`).
 4. Record 2 preview videos (15–20 s, no sound, no cursor): landscape 1080p 16:9 and portrait 1080p 2:3. Tip: play at 1.5x, show a merge → fusion → boss kill → skill pick.
@@ -134,7 +141,7 @@ src/sdk.ts            CrazyGames SDK v3 wrapper + local stub
 src/audio.ts          WebAudio synthesized SFX + generative music
 src/save.ts, i18n.ts  persistence, EN/KO strings
 scripts/              atlas, font subset, hi-res art render, covers, zip, balance bot, preview recorder
-tests/                Playwright e2e (24 checks), QA checklist, reports
+tests/                Playwright e2e (26 checks), QA checklist, reports
 store_assets/         covers, preview videos, logo, listing text
 release/              upload-ready zip
 ```

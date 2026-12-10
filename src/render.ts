@@ -8,6 +8,9 @@ interface Anim { kind: string; x: number; y: number; scale: number; t: number; d
 interface Line { pts: [number, number][]; col: string; w: number; t: number; dur: number; jag: boolean }
 interface Txt { x: number; y: number; s: string; col: string; t: number; dur: number; size: number; glow?: string }
 interface Decal { x: number; y: number; col: string; r: number; rot: number; t: number }
+interface Banner { s: string; col: string; size: number; dur: number; t: number; glow?: string }
+/** cap on the canvas backing store (px) so big foldables / tablets don't exhaust GPU memory */
+const MAX_BACKING_PX = 4.2e6;
 
 export interface DragInfo { from: number; sx: number; sy: number; over: number }
 export interface ViewState {
@@ -30,6 +33,13 @@ export class Renderer {
   t = 0;
   bg: HTMLCanvasElement | null = null;
   bgMap = '';
+  /** center-screen announcements (wave start, BOSS DOWN...): shown one at a time, never overlapping */
+  banners: Banner[] = [];
+  /** set when any cached canvas may have lost its pixels (GPU context loss, tab hidden, resize) */
+  cachesDirty = false;
+  private frameN = 0;
+  /** how many times the offscreen caches were rebuilt after a loss (diagnostics / tests) */
+  rebuilds = 0;
   enemySpr: Record<string, HTMLCanvasElement> = {};
   paths: PathInfo[] = [];
   /** localized short labels for weakness / resistance pop-ups */
@@ -39,14 +49,41 @@ export class Renderer {
     this.cv = cv;
     this.g = cv.getContext('2d')!;
     this.buildEnemySprites();
+    // Android Chrome drops 2D canvas GPU backings under memory pressure (fold/unfold, ads, tab switch).
+    // The visible canvas comes back blank and every offscreen cache comes back transparent: rebuild them.
+    cv.addEventListener('contextlost', (e) => { e.preventDefault(); this.cachesDirty = true; });
+    cv.addEventListener('contextrestored', () => { this.cachesDirty = true; });
   }
   resize(W: number, H: number, board: { x: number; y: number; cs: number }) {
-    this.dpr = Math.min(2, window.devicePixelRatio || 1);
+    if (W < 1 || H < 1) return; // hidden / collapsed iframe: keep the last good size (a 0px canvas makes drawImage throw)
+    let dpr = Math.min(2, window.devicePixelRatio || 1);
+    if (W * H * dpr * dpr > MAX_BACKING_PX) dpr = Math.max(1, Math.sqrt(MAX_BACKING_PX / (W * H)));
+    this.dpr = dpr;
     this.W = W; this.H = H;
-    this.cv.width = Math.round(W * this.dpr); this.cv.height = Math.round(H * this.dpr);
+    const bw = Math.round(W * dpr), bh = Math.round(H * dpr);
+    if (this.cv.width !== bw) this.cv.width = bw;
+    if (this.cv.height !== bh) this.cv.height = bh;
     this.cv.style.width = W + 'px'; this.cv.style.height = H + 'px';
     this.bx = board.x; this.by = board.y; this.cs = board.cs;
     this.bg = null;
+  }
+  /** Every cached canvas must still hold its pixels; if the GPU dropped any of them, rebuild all. */
+  private checkCaches() {
+    this.frameN++;
+    // isContextLost() is free; the 1px read-back sentinel (catches silent losses) runs ~once a second
+    if (!this.cachesDirty && this.frameN % 45 !== 0 && !ctxLost(this.bg)) return;
+    let lost = this.cachesDirty || ctxLost(this.bg) || ctxLost(this.enemySpr['blot']);
+    if (!lost) lost = !opaqueAt(this.bg, 2, 2) || !opaqueAt(this.enemySpr['blot'], ENEMY_SPR / 2, ENEMY_SPR / 2);
+    if (!lost) return;
+    this.cachesDirty = false;
+    this.rebuilds++;
+    this.enemySpr = {};
+    this.buildEnemySprites();
+    this.bg = null;
+  }
+  /** test hook: wipe every offscreen cache the way a GPU context loss does */
+  debugLoseCaches() {
+    for (const c of [this.bg, ...Object.values(this.enemySpr)]) c?.getContext('2d')?.clearRect(0, 0, c.width, c.height);
   }
   wx(x: number) { return this.bx + x * this.cs; }
   wy(y: number) { return this.by + y * this.cs; }
@@ -134,7 +171,7 @@ export class Renderer {
         this.anim('ring', ev.x, ev.y, 3, 0.5);
         this.flash(c, 0.25); this.shake(5);
         if (ev.col) for (let i = 0; i < 3; i++) this.burst(ev.x, ev.y, c, 14, 4);
-        this.text(WORLD_W / 2, Math.max(1.4, Math.min(WORLD_H - 1.4, ev.y - 0.8)), txt, c, 0.75, 1.3);
+        this.banner(txt, c, 0.75, 1.3);
         break;
       }
       case 'kill': {
@@ -149,8 +186,8 @@ export class Renderer {
         this.shake(10); this.flash('#ffffff', 0.55);
         this.anim('ring', ev.x, ev.y, 4, 0.6);
         for (const c of ['R', 'B', 'Y', 'O', 'G', 'P'] as Col[]) this.burst(ev.x, ev.y, HEX[c], 14, 5);
-        // the boss always dies on the edge path: keep the banner inside the board so it is never clipped
-        this.text(WORLD_W / 2, Math.max(1.4, Math.min(WORLD_H - 1.2, ev.y - 0.8)), 'BOSS DOWN!', '#ffe14d', 0.9, 1.6);
+        // center-of-board banner, queued so it never overlaps the next wave's banner and never clips
+        this.banner('BOSS DOWN!', '#ffe14d', 0.9, 1.6);
         break;
       case 'merge': {
         const [x, y] = cellCenter(ev.idx);
@@ -207,6 +244,7 @@ export class Renderer {
     this.bgMap = game.map.id;
     const c = document.createElement('canvas');
     c.width = this.cv.width; c.height = this.cv.height;
+    c.addEventListener('contextlost', () => { this.cachesDirty = true; });
     const g = c.getContext('2d')!;
     g.scale(this.dpr, this.dpr);
     const grd = g.createLinearGradient(0, 0, 0, this.H);
@@ -264,8 +302,16 @@ export class Renderer {
   draw(game: Game, vs: ViewState, dt: number) {
     this.t += dt;
     const g = this.g, cs = this.cs;
-    if (!this.bg || this.bgMap !== game.map.id) this.buildBg(game);
+    if ((g as unknown as { isContextLost?: () => boolean }).isContextLost?.()) { this.cachesDirty = true; return; }
+    if (this.W < 1 || this.H < 1) return;
+    this.checkCaches();
+    if (!this.bg || this.bgMap !== game.map.id || this.bg.width !== this.cv.width || this.bg.height !== this.cv.height) this.buildBg(game);
+    // Always start from a clean, opaque frame. (v1.1.0 relied on the cached background to overwrite the
+    // previous frame; when that cache lost its pixels nothing was ever cleared and frames piled up:
+    // white-out from the boss flash, black trays and blobs behind text, smeared towers.)
     g.setTransform(1, 0, 0, 1, 0, 0);
+    g.globalAlpha = 1; g.globalCompositeOperation = 'source-over'; g.shadowBlur = 0; g.shadowColor = 'transparent';
+    g.fillStyle = '#1b1838'; g.fillRect(0, 0, this.cv.width, this.cv.height);
     g.drawImage(this.bg!, 0, 0);
     g.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     // shake
@@ -451,20 +497,17 @@ export class Renderer {
 
     // floating texts
     g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.lineJoin = 'round'; g.miterLimit = 2;
     for (const tx of this.txts) {
       tx.t += dt;
       const k = tx.t / tx.dur; if (k >= 1) continue;
       const sz = tx.size * cs * (k < 0.15 ? 0.6 + k / 0.15 * 0.5 : 1.1 - (k - 0.15) * 0.15);
-      g.font = `${Math.round(sz)}px Jua, sans-serif`;
       g.globalAlpha = k > 0.7 ? (1 - k) / 0.3 : 1;
-      g.lineWidth = Math.max(2, sz * 0.16); g.strokeStyle = '#1a1530';
-      const y = this.wy(tx.y - k * 0.6);
-      if (tx.glow) { g.save(); g.shadowColor = tx.glow; g.shadowBlur = sz * 0.6; g.strokeText(tx.s, this.wx(tx.x), y); g.restore(); }
-      g.strokeText(tx.s, this.wx(tx.x), y);
-      g.fillStyle = tx.col; g.fillText(tx.s, this.wx(tx.x), y);
+      this.outlinedText(tx.s, this.wx(tx.x), this.wy(tx.y - k * 0.6), sz, tx.col, tx.glow);
     }
     g.globalAlpha = 1;
     this.txts = this.txts.filter(t => t.t < t.dur);
+    this.drawBanner(dt);
 
     // dragged unit on top
     if (vs.drag) {
@@ -506,6 +549,44 @@ export class Renderer {
       g.globalAlpha = this.flashA; g.fillStyle = this.flashCol; g.fillRect(0, 0, this.W, this.H); g.globalAlpha = 1;
       this.flashA = Math.max(0, this.flashA - dt * 2.5);
     }
+  }
+
+  /** outlined label kept fully inside the board horizontally (shrinks if it would not fit) */
+  outlinedText(s: string, x: number, y: number, sz: number, col: string, glow?: string) {
+    const g = this.g;
+    const maxW = this.cs * (WORLD_W - 0.3);
+    g.font = `${Math.round(sz)}px Jua, sans-serif`;
+    let w = g.measureText(s).width;
+    if (w > maxW) { sz *= maxW / w; g.font = `${Math.round(sz)}px Jua, sans-serif`; w = maxW; }
+    const lo = this.wx(0.15) + w / 2, hi = this.wx(WORLD_W - 0.15) - w / 2;
+    x = lo <= hi ? Math.max(lo, Math.min(hi, x)) : this.wx(WORLD_W / 2);
+    g.lineJoin = 'round'; g.miterLimit = 2;
+    g.lineWidth = Math.max(2, sz * 0.16); g.strokeStyle = '#1a1530';
+    if (glow) { g.save(); g.shadowColor = glow; g.shadowBlur = sz * 0.6; g.strokeText(s, x, y); g.restore(); }
+    g.strokeText(s, x, y);
+    g.fillStyle = col; g.fillText(s, x, y);
+  }
+  /** queue a center-of-board announcement; a newer one makes the current one fade out quickly instead of overlapping */
+  banner(s: string, col: string, size: number, dur: number, glow?: string) {
+    const last = this.banners[this.banners.length - 1];
+    if (last && last.s === s && last.t < 0.2) return;
+    if (this.banners.length >= 4) this.banners.splice(1, 1);
+    this.banners.push({ s, col, size, dur, t: 0, glow });
+  }
+  private drawBanner(dt: number) {
+    const b = this.banners[0];
+    if (!b) return;
+    // something is waiting: let this one finish its pop-in, then fade it out fast
+    if (this.banners.length > 1) b.dur = Math.min(b.dur, Math.max(b.t + 0.18, 0.55));
+    b.t += dt;
+    const k = b.t / b.dur;
+    if (k >= 1) { this.banners.shift(); return; }
+    const g = this.g;
+    const sz = b.size * this.cs * (k < 0.12 ? 0.6 + k / 0.12 * 0.5 : 1.1 - (k - 0.12) * 0.12);
+    g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.globalAlpha = k > 0.75 ? (1 - k) / 0.25 : 1;
+    this.outlinedText(b.s, this.wx(WORLD_W / 2), this.wy(3.6 - k * 0.3), sz, b.col, b.glow);
+    g.globalAlpha = 1;
   }
 
   drawGhostTrail(ax: number, ay: number, x: number, y: number) {
@@ -704,6 +785,19 @@ export class Renderer {
 }
 
 // ---------------- helpers ----------------
+/** false when a cached canvas lost its pixels (GPU context loss returns a fully transparent canvas) */
+function ctxLost(c: HTMLCanvasElement | null | undefined): boolean {
+  const g = c?.getContext('2d') as unknown as { isContextLost?: () => boolean } | null | undefined;
+  return !!g?.isContextLost?.();
+}
+function opaqueAt(c: HTMLCanvasElement | null | undefined, x: number, y: number): boolean {
+  if (!c || c.width < 1) return false;
+  try {
+    const g = c.getContext('2d');
+    if (!g || (g as unknown as { isContextLost?: () => boolean }).isContextLost?.()) return false;
+    return g.getImageData(Math.floor(x), Math.floor(y), 1, 1).data[3] > 0;
+  } catch { return true; }
+}
 function rr(g: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) {
   g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r);
   g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath();
