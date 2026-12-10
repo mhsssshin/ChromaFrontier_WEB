@@ -5,23 +5,44 @@ A web merge-defense game built for **CrazyGames**: summon primary-color elementa
 It is a web reimagining of the original *Chroma Frontier* (R/B/Y element identity, 2nd-color fusion, white/black ultimates). It uses that project's own art and the OFL-licensed Jua font.
 
 - Plain TypeScript + Canvas 2D, bundled with Vite. No game framework.
-- **Build: 10 files, ~547 KB** (zip ~486 KB). Initial download is far below the 20 MB mobile limit.
+- **Build: 10 files, ~599 KB** (zip ~514 KB). Initial download is far below the 20 MB mobile limit.
 - CrazyGames **HTML5 SDK v3**: loading/gameplay events, happytime, midgame + rewarded ads, Data-module saves, `muteAudio` setting, locale.
 - Desktop + mobile, landscape + portrait, mouse/touch/keyboard, inside an iframe.
 
-| Desktop | Skill pick | Mobile |
+| Crested waves (Twin Gates) | Skill pick (rarity + archetype) | Mobile |
 |---|---|---|
-| ![](docs/screens/desktop_1216x684_start.jpg) | ![](docs/screens/desktop_skill_pick.jpg) | ![](docs/screens/mobile_portrait_390x844.jpg) |
+| ![](docs/screens/desktop_gameplay_crests.jpg) | ![](docs/screens/desktop_skill_pick.jpg) | ![](docs/screens/mobile_portrait_390x844.jpg) |
+| **Maps + Daily Challenge** | **Chroma Shifter boss** | **Game over: cause, missions, unlocks** |
+| ![](docs/screens/desktop_maps_daily.jpg) | ![](docs/screens/desktop_boss_shifter.jpg) | ![](docs/screens/mobile_game_over.jpg) |
+
+## What's new in v1.1 (depth & replay)
+
+| Player-facing feature | What it does |
+|---|---|
+| **Color crests (affinity)** | From wave 3 many invaders wear a Red/Blue/Yellow crest. They **resist their own color (×0.5)** and are **weak to the opposite mix (×2)**: Red ◀ Green, Blue ◀ Orange, Yellow ◀ Purple. Damage numbers show `123!` + "WEAK!" or a grey "RESIST". Every wave has a dominant crest, so you plan which secondaries to fuse instead of merging anything. |
+| **Wave preview** | During the break the tray under the grid shows the *next* wave, with crests and a "◆ ◀ tower" badge naming its weakness. |
+| **New enemies** | **Bubble** (glass shield: lightning breaks it 3× faster), **Splitter** (pops into two fast minis: splash answers it), plus the existing armored Shell (Green melts armor) and flying Wisp (ignores pools). Waves 6 and 8 are signature waves that teach Splitters and Bubbles. |
+| **Boss mechanics** | Bosses rotate every 5 waves: **Grey King** summons minions at 60 % / 30 %; **Chroma Shifter** changes its crest color at 75 / 50 / 25 % (needs all three secondaries); **Bulwark** is armored and re-shields twice. HP bars show phase ticks; phases trigger banners. |
+| **Build archetypes** | 31 skill cards (10 new) in 5 archetypes — Burn (Ignite, Wildfire), Frost (Frostbite, Deep Freeze), Chain (Conductor, Supercell), Prism (Prismatic, Adaptive, Resonance), Gold (Prospector) — with Common/Rare/Epic rarity ribbons. Cards from an archetype you already took show up more often, so runs snowball into different builds. |
+| **Placement matters** | Each map has 2 golden **Prism tiles** (+35 % damage, +range). Resonance rewards rainbow neighbors. Paths that cut through the grid block cells and change which tiles reach the road. |
+| **3 maps** | **Prism Ring** (start), **Crossing** (road through the middle; unlock: wave 10 on Ring; shards ×1.25), **Twin Gates** (two portals, two roads; unlock: wave 12 on Crossing; shards ×1.5). Best wave + 3 stars (waves 10/20/30) per map. Returning players land straight in their last map. |
+| **Daily Challenge** | Same seeded run for everyone each day: map, two modifiers (Swift, Rich, Glass core, Color Tide, Armored, Lucky, Giant bosses, Frenzy) and identical waves/summons. Today's best, a day streak and **+40 shards for reaching wave 10** once per day (Day-1 retention hook). |
+| **Missions** | 22 missions, 3 active at a time (e.g. "Mix two colors", "Defeat a boss", "Finish 15 foes with a weakness hit", "Break 10 shields", "Reach wave 10 on Twin Gates"), paying 10–90 shards. They complete mid-run with a toast and save instantly. |
+| **Faster first minute** | Tutorial: merge the two Reds (< 5 s) → two guided summons that are always Yellow then Red → a guided **first color fusion (Orange) within ~30 s**. A one-time crest lesson pops up on the first crested wave. Waves 1–3 are short with 3 s breaks. |
+| **"One more try" game over** | Shows best wave (NEW BEST badge), stars, **what killed you** (e.g. "Blue Bubbles") with a pointed counter tip, shards, mission progress bars, and the next map's unlock progress (or "New map unlocked!"). |
+| **Meta** | New upgrade **Starter Pick** (an extra skill pick after wave 2). |
 
 ## Run / build
 
 ```bash
 npm install
 npm run dev          # http://localhost:5173  (real SDK runs in "local" mode on localhost)
-npm run build        # typecheck -> dist/ -> release/chroma-frontier-web-v1.0.0.zip
+npm run build        # typecheck -> dist/ -> release/chroma-frontier-web-v1.1.0.zip
 npm test             # headless Playwright QA against dist/ (needs `npx playwright install chromium`)
-npm run balance      # bot plays the real simulation, prints run length per meta level
+npm run balance      # bots play the real simulation (casual + reasonable), prints the wave distribution per meta level/map
 ```
+
+`npm test` takes ~6 min (the 75 s soak included). In a sandbox with a 2-minute command limit run it in chunks, e.g. `ONLY='^(boots|tutorial)' REPORT=/tmp/r1.json npm test`.
 
 Useful URL flags (dev/QA only):
 
@@ -40,7 +61,7 @@ Without `?nosdk`, the game waits for `SDK.init()`. It uses the real SDK on `craz
 - `npm run atlas` packs `public/assets/units.png` (2x sprites), `fx.png`, `finger.png`, `gem.png`, `logo.png`.
 - `npm run font` subsets Jua to the glyphs in `src/i18n.ts` (2.1 MB TTF → 60 KB WOFF2). Re-run it after editing Korean strings.
 - `node scripts/make_covers.mjs` renders the store covers into `store_assets/`.
-- Preview videos (CrazyGames: 15–20 s, 1080p 16:9 + 2:3, no sound, static cover as opening frame): `node scripts/render_cover.mjs 1920 1080 /tmp/cover_l.png`, `W0=28 BOSSHP=4500 DUR=18 node scripts/record_preview.mjs landscape /tmp/frames_landscape` (virtual 30 fps clock over the `?test=1` hooks, ~3 min), then `scripts/encode_preview.sh /tmp/cover_l.png /tmp/frames_landscape store_assets/preview_landscape_1920x1080.mp4 1920 1080`; same with `1080 1620` / `portrait`.
+- Preview videos (CrazyGames: 15–20 s, 1080p 16:9 + 2:3, no sound, static cover as opening frame): `node scripts/render_cover.mjs 1920 1080 /tmp/cover_l.png`, `BOSSHP=4500 DUR=18 node scripts/record_preview.mjs landscape /tmp/frames_landscape` (virtual 30 fps clock over the `?test=1` hooks, ~3 min; deterministic, so it can be split with `FROM=0 TO=200`, `FROM=200 TO=400`, …), then `scripts/encode_preview.sh /tmp/cover_l.png /tmp/frames_landscape store_assets/preview_landscape_1920x1080.mp4 1920 1080`; same with `1080 1620` / `portrait`.
 
 ## Game design (implemented)
 
@@ -57,9 +78,9 @@ Without `?nosdk`, the game waits for `SDK.init()`. It uses the real SDK on `craz
 | Wildcard | Prism Joker | | Merges with anything: +1 tier |
 
 - **Merges** need equal tiers (★1–★5). Same color tiers up; different colors fuse; prism merges make ultimates. While you drag, valid targets glow in the result color with a preview.
-- **Loop**: instant start in wave 1 with two Red★1 already in the middle and a finger guide, so the first merge lands within 5 s. 4 normal waves + 1 boss ≈ 2.5–3 min per cycle. Endless scaling (HP ×1.16/wave, steeper after wave 25). Enemy types: Blot (normal), Dart (fast), Brick (tank), Shell (armored), Wisp (flying: immune to ground pools/pull), Grey King (boss every 5th wave).
-- **Skill cards**: after every boss, pick 1 of 3 from **21 cards** (color-specific buffs, economy, crit, haste, interest, refunds on fusion, etc.). Cards whose color you own show up more often.
-- **Meta**: Chroma Shards at game over (wave×3 + bosses×10 + kills/12) → 8 permanent upgrades (attack, start gold, secondary-summon chance, core HP, summon discount, shard gain, head start, Overdrive = 2x speed unlocked).
+- **Loop**: instant start in wave 1 with two Red★1 already in the middle and a finger guide, so the first merge lands within 5 s and the first fusion within ~30 s. 4 normal waves + 1 boss ≈ 2.5–3 min per cycle. Endless scaling (HP ×1.16/wave, +3 %/wave extra from wave 8, steeper after wave 25). Enemy types: Blot, Dart (fast), Brick (tank), Shell (armored), Wisp (flying), Bubble (shield), Splitter (→ 2 Minis); bosses Grey King / Chroma Shifter / Bulwark rotate every 5th wave. From wave 3 most enemies carry a color crest (see v1.1 above).
+- **Skill cards**: after every boss, pick 1 of 3 from **31 cards** in 5 archetypes with rarities; cards matching your towers and your archetypes show up more often.
+- **Meta**: Chroma Shards at game over (wave×3 + bosses×10 + kills/12, ×map multiplier) plus mission and daily rewards → 9 permanent upgrades (attack, start gold, secondary-summon chance, core HP, summon discount, shard gain, head start, starter pick, Overdrive = 2x speed unlocked).
 - **Chroma effect**: enemies are greyscale and get tinted (multiply-shaded) by the color of each hit; kills leave paint splats on the path.
 - **Juice**: screen shake, hit-stop on merges and boss kills, merge flash/rings, damage numbers, particles, WebAudio-synthesized SFX and a generative music loop that intensifies during bosses.
 - **UI**: icon-first; the recipe table (drawn sprites, not emoji) is always visible; English by default (Korean when the CrazyGames locale is `ko`, toggle in Settings); mute button; settings; pause.
@@ -84,16 +105,17 @@ Every ad: the UI is blocked with a spinner until `adFinished`/`adError`; the sim
 Technical (verified, see `tests/QA_CHECKLIST.md`):
 - [x] SDK v3 script in `<head>`, `await SDK.init()`; `loadingStart/Stop`; `gameplayStart` on reaching play, `gameplayStop` on pause/skill pick/game over/ads; `happytime` on boss kills.
 - [x] `muteAudio` setting respected and listened to; in-game mute can't override it.
-- [x] Progress (shards, upgrades, settings, tutorial) saved with `SDK.data` (localStorage fallback off-platform).
+- [x] Progress (shards, upgrades, settings, tutorial, map bests, missions, daily state) saved with `SDK.data` (localStorage fallback off-platform). v1.0 saves migrate in place (same key, `v: 2`), corrupt values are sanitized.
 - [x] Lands directly in gameplay (no menu, 0 clicks); onboarding is in-game, visual, skippable.
 - [x] Works with adblock; ads only via SDK; unfilled ads handled.
-- [x] Relative paths only; 10 files; 547 KB; no external requests except the SDK.
+- [x] Relative paths only; 10 files; 599 KB; no external requests except the SDK.
+- [x] No midgame ad in the first 3 minutes of a session (and ≥ 3 min between midgames); the meta "starter pick" after wave 2 never shows an ad.
 - [x] 16:9 iframe sizes (800×450 → 1920×1080), mobile portrait/landscape, touch + mouse + keyboard; no Escape/Ctrl+W bindings; `user-select:none`, context menu blocked, no page scroll.
 - [x] English UI; Korean selected from the SDK locale; no custom fullscreen button; no cross-promotion; PEGI-12 friendly (cartoon, no blood).
 - [x] Pause on tab hide / blur, plus an iOS `AudioContext.resume()` on `touchend`.
 
 What **you** need to do in the [Developer Portal](https://developer.crazygames.com/):
-1. Create the game → upload `release/chroma-frontier-web-v1.0.0.zip` as **HTML5** (index.html at the zip root).
+1. Create the game → upload `release/chroma-frontier-web-v1.1.0.zip` as **HTML5** (index.html at the zip root).
 2. Settings: orientation **both**, mobile **yes**; **Progress save: "Yes, using the Data module"**.
 3. Paste the description/controls/tags from `store_assets/listing.md`; upload the 3 covers (1920×1080, 800×1200, 800×800) and the 2 preview videos (`preview_landscape_1920x1080.mp4`, `preview_portrait_1080x1620.mp4`).
 4. Record 2 preview videos (15–20 s, no sound, no cursor): landscape 1080p 16:9 and portrait 1080p 2:3. Tip: play at 1.5x, show a merge → fusion → boss kill → skill pick.
@@ -107,12 +129,12 @@ index.html            SDK script + DOM shell
 src/main.ts           boot, layout, input (drag & drop), HUD, modals, ad flows, game loop
 src/sim.ts            pure deterministic simulation (no DOM): grid, merges, waves, combat, cards
 src/render.ts         Canvas 2D renderer + procedural enemy art + juice
-src/data.ts           colors, recipes, tower/enemy stats, 21 skill cards, 8 meta upgrades
+src/data.ts           colors, recipes, affinity, tower/enemy/boss stats, 31 skill cards, maps, daily modifiers, missions, 9 meta upgrades
 src/sdk.ts            CrazyGames SDK v3 wrapper + local stub
 src/audio.ts          WebAudio synthesized SFX + generative music
 src/save.ts, i18n.ts  persistence, EN/KO strings
-scripts/              atlas, font subset, hi-res art render, covers, zip, balance bot
-tests/                Playwright e2e (17 checks), QA checklist, reports
+scripts/              atlas, font subset, hi-res art render, covers, zip, balance bot, preview recorder
+tests/                Playwright e2e (24 checks), QA checklist, reports
 store_assets/         covers, preview videos, logo, listing text
 release/              upload-ready zip
 ```

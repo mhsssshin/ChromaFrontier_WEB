@@ -133,3 +133,55 @@ button:disabled { cursor: default; }
 #loading img { width: min(60vw, 420px); }
 .lbar { width: min(50vw, 320px); height: 10px; border-radius: 10px; background: #ffffff22; overflow: hidden; }
 #lbarFill { height: 100%; width: 5%; background: linear-gradient(90deg, #ff4b4b, #ffd23c, #3c8cff); transition: width .2s; }
+
+/* ---------- v1.1: affinity, cards, missions, maps ---------- */
+.ic-map { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2z' fill='none' stroke='%23fff' stroke-width='2' stroke-linejoin='round'/%3E%3Cpath d='M9 4v14M15 6v14' stroke='%23fff' stroke-width='1.6'/%3E%3C/svg%3E"); }
+img.crest { width: 0.8em; height: 0.95em; vertical-align: -0.12em; }
+img.mini { width: 1.3em; height: 1.3em; vertical-align: -0.3em; }
+.rcp-title.weak { margin-top: 0.15em; }
+.rcp.weakrow { justify-content: center; gap: 0.25em; }
+.rcp.weakrow .wk { display: flex; align-items: center; gap: 0.05em; }
+.rcp.weakrow img { width: calc(var(--ri, 24px) * 0.88); height: calc(var(--ri, 24px) * 0.88); }
+.rcp.weakrow img.crest { width: calc(var(--ri, 24px) * 0.48); height: calc(var(--ri, 24px) * 0.58); }
+.port .rcp-title.weak { width: auto; margin: 0; }
+#tip .sub { font-size: 0.8em; opacity: .9; color: #ffe9a0; }
+#tip img.crest { width: 0.8em; height: 1em; }
+.pill.wave.daily { border-color: #ffd84a; }
+
+.card { position: relative; }
+.card .ribbon { position: absolute; top: -0.7em; left: 50%; transform: translateX(-50%); font-size: 0.72em; padding: 0.1em 0.6em; border-radius: 1em; background: #4a4f7c; white-space: nowrap; }
+.card.r1 .ribbon { background: #2f78d0; } .card.r2 .ribbon { background: linear-gradient(90deg, #ff5fb0, #a65cff); }
+.card .tagline { display: flex; flex-direction: column; align-items: center; gap: 0.1em; }
+.card .tag { font-size: 0.8em; }
+.cards { padding-top: 0.5em; }
+
+.missions { background: #ffffff0d; border-radius: 0.8em; padding: 0.4em 0.6em; display: flex; flex-direction: column; gap: 0.35em; }
+.missions .mtitle { font-size: 0.85em; color: #ffd84a; }
+.mission { display: grid; grid-template-columns: 1fr auto; gap: 0.15em 0.5em; font-size: 0.88em; align-items: center; }
+.mission .mr { color: #c9b6ff; white-space: nowrap; }
+.mission .bar, .unlock .bar { grid-column: 1 / -1; height: 0.35em; border-radius: 1em; background: #ffffff1c; overflow: hidden; }
+.mission .bar i, .unlock .bar i { display: block; height: 100%; background: linear-gradient(90deg, #ffd23c, #36d36a); }
+.mission.done .mt { color: #8dffb0; }
+.killer { display: flex; align-items: center; gap: 0.6em; background: #ff4b4b1a; border: 1px solid #ff6b6b44; border-radius: 0.8em; padding: 0.35em 0.6em; font-size: 0.95em; }
+.killer > img { width: 2.6em; height: 2.6em; flex: none; }
+.killer .note { text-align: left; opacity: .85; }
+.stars { display: flex; justify-content: center; gap: 0.15em; font-size: 1.5em; color: #ffffff2a; }
+.stars .on { color: #ffd84a; text-shadow: 0 0 0.4em #ffd84a88; }
+.mn .stars { display: inline-flex; font-size: 0.9em; }
+.newbest { display: inline-block; font-size: 0.75em; color: #3b2200; background: #ffd84a; border-radius: 1em; padding: 0.05em 0.5em; }
+.unlock { background: #36d36a14; border-radius: 0.8em; padding: 0.4em 0.6em; display: grid; gap: 0.25em; font-size: 0.9em; text-align: center; }
+.unlock.new { color: #8dffb0; font-size: 1.05em; }
+.mapcard { display: flex; align-items: center; gap: 0.6em; background: #ffffff0d; border: 2px solid transparent; border-radius: 0.9em; padding: 0.45em 0.6em; }
+.mapcard.cur { border-color: #ffd84a66; }
+.mapcard.daily { background: linear-gradient(90deg, #ffd84a1f, #ffffff0d); border-color: #ffd84a55; }
+.mapcard.locked { opacity: .6; }
+.mapcard > img { width: 3.4em; height: 3.6em; border-radius: 0.4em; flex: none; image-rendering: auto; }
+.mapcard .mi { flex: 1; display: flex; flex-direction: column; gap: 0.1em; min-width: 0; }
+.mapcard .mi .note { text-align: left; }
+.mapcard .mn { font-size: 1.05em; }
+.mapcard .btn { min-width: 5.2em; }
+.toast.hint { display: flex; align-items: center; gap: 0.35em; flex-wrap: wrap; justify-content: center; max-width: 26em; animation: toast 5s forwards; border-color: #ffd84a; }
+.toast.hint img { width: 1.8em; height: 1.8em; }
+.toast.hint img.crest { width: 1.1em; height: 1.3em; }
+#fingerDom { position: absolute; z-index: 6; pointer-events: none; transform-origin: 30% 5%; filter: drop-shadow(0 4px 6px #0008); }
+.modal-open #toast { top: auto; bottom: 2%; }

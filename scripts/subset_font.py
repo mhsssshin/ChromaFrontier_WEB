@@ -5,7 +5,7 @@ import os, subprocess, sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 chars = set(chr(c) for c in range(0x20, 0x7f))
 chars |= set(open(os.path.join(ROOT, 'src', 'i18n.ts'), encoding='utf-8').read())
-chars |= set('★☆·−…×✕▶⏩→←')
+chars |= set('★☆·−…×✕▶⏩→←◀◆✓')
 text = ''.join(sorted(c for c in chars if c >= ' '))
 tmp = os.path.join(ROOT, 'scripts', '.glyphs.txt')
 open(tmp, 'w', encoding='utf-8').write(text)

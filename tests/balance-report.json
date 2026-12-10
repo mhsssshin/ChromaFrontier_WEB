@@ -1,44 +1,102 @@
 {
-  "fresh/casual": {
-    "wave": 26.4,
-    "minutes": 15.2,
-    "shards": 161,
-    "maxTier": 3.4,
-    "waves": "28,25,34,20,27,31,15,31"
-  },
-  "fresh/good": {
-    "wave": 24.6,
-    "minutes": 15,
-    "shards": 132,
-    "maxTier": 3.3,
-    "waves": "37,34,20,15,20,25,15,31"
-  },
-  "mid/casual": {
-    "wave": 31.9,
-    "minutes": 17.2,
-    "shards": 195.4,
-    "maxTier": 3.6,
-    "waves": "23,34,28,30,40,43,30,27"
-  },
-  "mid/good": {
-    "wave": 32.3,
-    "minutes": 15.6,
-    "shards": 186,
-    "maxTier": 4.1,
-    "waves": "31,33,31,40,29,30,34,30"
-  },
-  "maxed/casual": {
-    "wave": 38.8,
-    "minutes": 27.3,
-    "shards": 252.4,
-    "maxTier": 4,
-    "waves": "49,32,32,33,47,31,35,51"
-  },
-  "maxed/good": {
-    "wave": 36.3,
-    "minutes": 21.7,
-    "shards": 232.4,
-    "maxTier": 4.1,
-    "waves": "36,42,36,34,32,45,33,32"
+  "date": "2026-12-10T21:35:31.880Z",
+  "seeds": 40,
+  "results": {
+    "ring/fresh/casual": {
+      "avgWave": 18.3,
+      "median": 19,
+      "min": 10,
+      "max": 32,
+      "past10%": 90,
+      "die20-40%": 45,
+      "minutes": 8.6,
+      "shards": 103.4,
+      "hist": "<10:0 10s:22 20s:16 30s:2 40+:0",
+      "topKiller": "bulwark|(23) king|(8)"
+    },
+    "ring/fresh/good": {
+      "avgWave": 24.3,
+      "median": 24,
+      "min": 15,
+      "max": 39,
+      "past10%": 100,
+      "die20-40%": 78,
+      "minutes": 18,
+      "shards": 151.6,
+      "hist": "<10:0 10s:9 20s:21 30s:10 40+:0",
+      "topKiller": "bulwark|(20) wisp|Y(3)"
+    },
+    "ring/mid/casual": {
+      "avgWave": 27.4,
+      "median": 27,
+      "min": 19,
+      "max": 42,
+      "past10%": 100,
+      "die20-40%": 90,
+      "minutes": 17,
+      "shards": 176.4,
+      "hist": "<10:0 10s:1 20s:29 30s:7 40+:3",
+      "topKiller": "bulwark|(12) king|(8)"
+    },
+    "ring/mid/good": {
+      "avgWave": 29.1,
+      "median": 28,
+      "min": 20,
+      "max": 43,
+      "past10%": 100,
+      "die20-40%": 93,
+      "minutes": 17.2,
+      "shards": 188.4,
+      "hist": "<10:0 10s:0 20s:25 30s:12 40+:3",
+      "topKiller": "bulwark|(13) king|(7)"
+    },
+    "ring/maxed/casual": {
+      "avgWave": 33.9,
+      "median": 33,
+      "min": 26,
+      "max": 47,
+      "past10%": 100,
+      "die20-40%": 78,
+      "minutes": 24.9,
+      "shards": 230,
+      "hist": "<10:0 10s:0 20s:12 30s:19 40+:9",
+      "topKiller": "bulwark|(10) wisp|R(5)"
+    },
+    "ring/maxed/good": {
+      "avgWave": 34.6,
+      "median": 33,
+      "min": 28,
+      "max": 47,
+      "past10%": 100,
+      "die20-40%": 80,
+      "minutes": 21.9,
+      "shards": 235,
+      "hist": "<10:0 10s:0 20s:8 30s:22 40+:10",
+      "topKiller": "bulwark|(13) wisp|R(3)"
+    },
+    "cross/mid/good": {
+      "avgWave": 27.1,
+      "median": 25,
+      "min": 20,
+      "max": 42,
+      "past10%": 100,
+      "die20-40%": 93,
+      "minutes": 17.8,
+      "shards": 214.7,
+      "hist": "<10:0 10s:0 20s:30 30s:7 40+:3",
+      "topKiller": "bulwark|(11) king|(7)"
+    },
+    "twin/mid/good": {
+      "avgWave": 25.1,
+      "median": 24,
+      "min": 15,
+      "max": 41,
+      "past10%": 100,
+      "die20-40%": 83,
+      "minutes": 12.7,
+      "shards": 234.7,
+      "hist": "<10:0 10s:5 20s:26 30s:7 40+:2",
+      "topKiller": "bulwark|(15) king|(6)"
+    }
   }
 }

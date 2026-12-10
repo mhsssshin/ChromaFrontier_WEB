@@ -55,7 +55,7 @@ await page.evaluate(() => {
 await page.waitForTimeout(200);
 
 // ---------------- scenario ----------------
-const W0 = Number(process.env.W0 || 17), BOSSHP = Number(process.env.BOSSHP || 0);
+const W0 = Number(process.env.W0 || 23), BOSSHP = Number(process.env.BOSSHP || 0);
 await page.evaluate(([w, b, k]) => { window.__W0 = w; window.__BOSSHP = b; window.__KILL = k; }, [W0, BOSSHP, Number(process.env.KILL || 16)]);
 await page.evaluate(() => {
   const cf = window.__cf, g = cf.game;
@@ -89,8 +89,10 @@ for (let i = 0; i < 20; i++) await page.evaluate(() => window.__vt.step(1000 / 3
 // fill the whole loop with grey enemies so the opening frame is already busy
 await page.evaluate(() => {
   const g = window.__cf.game;
-  const kinds = ['blot', 'brick', 'dart', 'shell', 'blot', 'wisp', 'brick', 'blot', 'shell', 'dart', 'blot', 'brick'];
-  kinds.forEach((k, i) => { g.spawn(k); const e = g.enemies[g.enemies.length - 1]; e.s = 3.2 + i * 1.25; });
+  // v1.1: crested invaders (Blue crest -> weak to Orange), a shielded Bubble and a Splitter
+  const kinds = ['blot', 'bubble', 'dart', 'splitter', 'blot', 'wisp', 'brick', 'bubble', 'shell', 'dart', 'blot', 'brick'];
+  const affs = ['B', 'B', null, 'B', 'Y', 'B', 'B', null, 'Y', 'B', 'B', 'Y'];
+  kinds.forEach((k, i) => { const e = g.spawn(k, affs[i], 0, 3.2 + i * 1.25); e.hp = e.maxHp = Math.round(e.maxHp * 0.6); if (e.shieldMax) e.shield = e.shieldMax = Math.round(e.shieldMax * 0.6); });
 });
 let ti = 0;
 for (let f = 0; f < frames; f++) {

@@ -88,7 +88,7 @@ await test('boots straight into wave 1 with no console errors (desktop 1216x684)
   await ctx.close();
 });
 
-await test('tutorial: finger guides the first merge within 5s, then points at Summon', async () => {
+await test('tutorial: first merge < 5s, two guided summons (Yellow, Red), then a guided first fusion (Orange)', async () => {
   const { page, errors, ctx } = await open();
   await page.waitForTimeout(600);
   const f = await G(page, () => window.__cf.vs.finger);
@@ -102,8 +102,21 @@ await test('tutorial: finger guides the first merge within 5s, then points at Su
   await page.waitForTimeout(150);
   await page.screenshot({ path: `${SHOTS}/desktop_merge_flash.png` });
   await page.click('#btnSummon');
-  const st2 = await G(page, () => ({ tut: window.__cf.S.tut, units: window.__cf.game.grid.filter(Boolean).length, done: window.__cf.save.tutorialDone }));
-  assert(st2.tut === 0 && st2.units === 2 && st2.done, 'summon placed a unit and tutorial saved');
+  await page.click('#btnSummon');
+  const st2 = await G(page, () => ({ tut: window.__cf.S.tut, cols: window.__cf.game.grid.filter(Boolean).map(u => u.col + u.tier).sort().join(','), finger: window.__cf.vs.finger }));
+  assert(st2.tut === 4 && st2.cols === 'R1,R2,Y1', 'guided summons gave Yellow then Red: ' + JSON.stringify(st2));
+  await page.waitForTimeout(200);
+  const fin = await G(page, () => window.__cf.vs.finger);
+  assert(fin, 'finger shows the fusion');
+  await page.screenshot({ path: `${SHOTS}/desktop_tutorial_fusion.png` });
+  await dragCell(page, fin.a, fin.b);
+  const st3 = await G(page, () => ({ tut: window.__cf.S.tut, o: window.__cf.game.grid.filter(u => u && u.col === 'O').length, done: window.__cf.save.tutorialDone, fusions: window.__cf.game.stats.fusions }));
+  assert(st3.tut === 0 && st3.o === 1 && st3.done && st3.fusions === 1, 'first fusion -> Orange, tutorial saved ' + JSON.stringify(st3));
+  console.log('   first fusion after', ((Date.now() - t0) / 1000).toFixed(1), 's of scripted play');
+  await page.waitForTimeout(1200);
+  // the "mix two colors" mission completes on the spot
+  const m = await G(page, () => window.__cf.save.missions);
+  assert(m.includes('m_fuse1'), 'mission m_fuse1 completed: ' + m);
   assert(errors.length === 0, errors.join(' | '));
   await ctx.close();
 });
@@ -283,16 +296,16 @@ await test('pause on blur/visibility; tap to resume; pause menu stops gameplay',
 
 await test('language: English by default, Korean toggle in settings persists', async () => {
   const { page, ctx } = await open();
-  assert(await page.locator('.rcp-title').textContent().then(t => t.startsWith('Recipes')), 'english default');
+  assert(await page.locator('.rcp-title').first().textContent().then(t => t.startsWith('Recipes')), 'english default');
   await page.click('#btnPause');
   await page.click('[data-t=lang]');
-  const ko = await page.locator('.rcp-title').textContent();
+  const ko = await page.locator('.rcp-title').first().textContent();
   assert(ko.startsWith('조합표'), 'korean: ' + ko);
   await page.click('[data-a=resume]');
   await page.waitForTimeout(1500);
   await page.screenshot({ path: `${SHOTS}/desktop_korean.png` });
   await page.reload(); await page.waitForFunction(() => window.__cf && window.__cf.game);
-  assert((await page.locator('.rcp-title').textContent()).startsWith('조합표'), 'persisted');
+  assert((await page.locator('.rcp-title').first().textContent()).startsWith('조합표'), 'persisted');
   await ctx.close();
 });
 
@@ -366,6 +379,174 @@ await test('real CrazyGames SDK (local environment on localhost): init, events, 
   console.log('   real SDK calls:', st.calls);
   const errs = errors.filter(e => !/crazygames|CrazyGames|sdk/i.test(e));
   assert(errs.length === 0, errs.join(' | '));
+  await ctx.close();
+});
+
+await test('color affinity: weak x2 (complement), resist x0.5 (own color), WEAK label, lightning shatters shields, splitters split', async () => {
+  const { page, ctx } = await open();
+  const r = await G(page, () => {
+    const g = window.__cf.game; window.__cf.S.tut = 0;
+    g.wave = 6; g.queue.length = 0; g.phase = 'clear';
+    const mk = (kind, aff) => { const e = g.spawn(kind, aff, 0, 3); e.armor = 0; return e; };
+    const a = mk('brick', 'B'), b = mk('brick', 'B'), c = mk('brick', 'B');
+    const h0 = a.hp;
+    g.damage(a, 100, 'O', false); g.damage(b, 100, 'B', false); g.damage(c, 100, 'R', false);
+    g.flushDmg(a); g.flushDmg(b);
+    const evs = g.events.filter(e => e.t === 'dmg').map(e => ({ fx: e.fx, label: e.label, v: e.v }));
+    // shields
+    const s1 = mk('bubble', null), s2 = mk('bubble', null);
+    const sh0 = s1.shield;
+    g.damage(s1, 10, 'Y', false); g.damage(s2, 10, 'B', false);
+    // splitter
+    const sp = mk('splitter', 'R');
+    const before = g.enemies.filter(e => e.alive && e.kind === 'mini').length;
+    g.kill(sp);
+    const minis = g.enemies.filter(e => e.alive && e.kind === 'mini');
+    return { weak: h0 - a.hp, resist: h0 - b.hp, neutral: h0 - c.hp, evs, shY: sh0 - s1.shield, shB: sh0 - s2.shield, minis: minis.length - before, miniAff: minis[0] && minis[0].aff };
+  });
+  assert(Math.round(r.weak) === 200 && Math.round(r.resist) === 50 && Math.round(r.neutral) === 100, 'multipliers ' + JSON.stringify(r));
+  assert(r.evs[0].fx === 1 && r.evs[0].label && r.evs[1].fx === 2, 'weak/resist damage numbers ' + JSON.stringify(r.evs));
+  assert(Math.round(r.shY) === 30 && Math.round(r.shB) === 10, 'lightning x3 vs shields ' + r.shY + '/' + r.shB);
+  assert(r.minis === 2 && r.miniAff === 'R', 'splitter -> 2 minis keeping the crest');
+  // waves from 3 carry a crest; the break previews the next wave
+  const w = await G(page, () => { const g = window.__cf.game; g.planWave(7); return { n: g.next.length, crest: g.next.filter(x => x.aff).length, aff: g.nextAff }; });
+  assert(w.aff && w.crest >= w.n * 0.35, 'wave 7 crests ' + JSON.stringify(w));
+  await ctx.close();
+});
+
+await test('bosses: King summons at 60%, Shifter changes color at 75%, Bulwark re-shields at 66%; boss rotation 5/10/15', async () => {
+  const { page, ctx } = await open();
+  const r = await G(page, () => {
+    const g = window.__cf.game; window.__cf.S.tut = 0;
+    const rot = [5, 10, 15, 20].map(n => { g.planWave(n); return g.next.find(x => ['king', 'shifter', 'bulwark'].includes(x.kind)).kind; });
+    g.wave = 10; g.phase = 'clear'; g.queue.length = 0;
+    const k = g.spawn('king', null, 0, 4); k.armor = 0; const n0 = g.enemies.length;
+    g.damage(k, k.maxHp * 0.45, 'R', false);
+    const summoned = g.enemies.length - n0;
+    const s = g.spawn('shifter', 'R', 0, 4); s.armor = 0;
+    g.damage(s, s.maxHp * 0.3, 'G', false);
+    const b = g.spawn('bulwark', null, 0, 4); b.armor = 0;
+    const smax = b.shieldMax; b.shield = 0;
+    g.damage(b, b.maxHp * 0.4, 'K', false);
+    return { rot, summoned, shiftTo: s.aff, reshield: b.shield === smax && smax > 0, phases: g.events.filter(e => e.t === 'bossphase').map(e => e.kind) };
+  });
+  assert(r.rot.join() === 'king,shifter,bulwark,king', 'rotation ' + r.rot);
+  assert(r.summoned >= 3, 'king summons ' + r.summoned);
+  assert(r.shiftTo === 'B', 'shifter R -> B: ' + r.shiftTo);
+  assert(r.reshield, 'bulwark shield restored');
+  assert(r.phases.join() === 'summon,shift,shield', 'phase events ' + r.phases);
+  // visual: shifter on the board
+  await G(page, () => { const g = window.__cf.game; g.enemies.forEach(e => e.alive && !e.boss && (e.s = 9)); });
+  await page.waitForTimeout(900);
+  await page.screenshot({ path: `${SHOTS}/desktop_bosses.png` });
+  await ctx.close();
+});
+
+await test('maps: Crossing/Twin Gates lock behind progress, have path-blocked cells and Prism tiles; unlock via best wave', async () => {
+  const ctx = await browser.newContext({ viewport: { width: 1216, height: 684 } });
+  const { page } = await open({ ctx });
+  await G(page, () => window.__cf.showMaps());
+  await page.waitForSelector('[data-map=cross]');
+  assert(await page.locator('[data-map=cross][disabled]').count() === 1 && await page.locator('[data-map=twin][disabled]').count() === 1, 'locked at start');
+  await page.screenshot({ path: `${SHOTS}/desktop_maps.png` });
+  // reaching wave 10 on Prism Ring unlocks Crossing (recorded at game over)
+  await page.click('[data-a=back]');
+  await G(page, () => { const g = window.__cf.game; window.__cf.S.tut = 0; g.wave = 10; g.grid.fill(null); g.coreHp = 1; g.phase = 'clear'; g.queue.length = 0; g.spawn('dart', null, 0, g.paths[0].len - 0.2); });
+  await page.waitForFunction(() => window.__cf.S.mode === 'over', null, { timeout: 15000 });
+  await page.waitForSelector('.unlock.new', { timeout: 5000 });
+  await page.screenshot({ path: `${SHOTS}/desktop_game_over_unlock.png` });
+  await G(page, () => window.__cf.newRun({ map: 'cross' }));
+  const c = await G(page, () => { const g = window.__cf.game; return { id: g.map.id, blocked: g.blocked.filter(Boolean).length, boost: g.boost.filter(Boolean).length, drop: (() => { g.place(0, 'R', 1); return g.drop(0, 12); })(), saveLast: window.__cf.save.lastMap }; });
+  assert(c.id === 'cross' && c.blocked === 5 && c.boost === 2 && c.drop === 'none' && c.saveLast === 'cross', JSON.stringify(c));
+  const sm = await G(page, () => { const g = window.__cf.game; g.gold = 9999; for (let i = 0; i < 30; i++) g.summon(); return g.grid.filter((u, i) => u && g.blocked[i]).length; });
+  assert(sm === 0, 'no tower on a path cell');
+  await G(page, () => { const g = window.__cf.game; g.grid.fill(null); g.place(15, 'R', 1); g.place(17, 'R', 1); g.phaseT = 0; });
+  await page.waitForTimeout(2500);
+  await page.screenshot({ path: `${SHOTS}/desktop_map_crossing.png` });
+  // Twin Gates: two portals
+  await G(page, () => { window.__cf.save.maps.cross = { best: 12 }; window.__cf.newRun({ map: 'twin' }); window.__cf.S.tut = 0; window.__cf.setWave(9); });
+  await page.waitForTimeout(5000);
+  const tw = await G(page, () => { const g = window.__cf.game; return { paths: g.paths.length, lanes: [...new Set(g.enemies.map(e => e.pi))].sort().join() }; });
+  assert(tw.paths === 2 && tw.lanes === '0,1', 'twin gates uses both lanes ' + JSON.stringify(tw));
+  await page.screenshot({ path: `${SHOTS}/desktop_map_twin.png` });
+  // persists
+  await page.reload(); await page.waitForFunction(() => window.__cf && window.__cf.game);
+  assert(await G(page, () => window.__cf.game.map.id) === 'twin', 'lands in the last map after reload');
+  await ctx.close();
+});
+
+await test('daily challenge: same seed/modifiers per day, deterministic waves, best + reward + streak saved', async () => {
+  const ctx = await browser.newContext({ viewport: { width: 1216, height: 684 } });
+  const { page } = await open({ ctx });
+  const a = await G(page, () => { window.__cf.newRun({ daily: true }); const g = window.__cf.game; g.planWave(7); return { info: window.__cf.dailyInfo(), map: g.map.id, mods: g.mods.join(), w7: g.next.map(x => x.kind + x.aff).join(), daily: g.daily }; });
+  const b = await G(page, () => { window.__cf.newRun({ daily: true }); const g = window.__cf.game; g.planWave(7); return { w7: g.next.map(x => x.kind + x.aff).join() }; });
+  assert(a.daily && a.map === a.info.map && a.mods === a.info.mods.join() && a.info.mods.length === 2, JSON.stringify(a.info));
+  assert(a.w7 === b.w7, 'deterministic daily waves');
+  await page.waitForTimeout(500);
+  await page.screenshot({ path: `${SHOTS}/desktop_daily.png` });
+  const sh0 = await G(page, () => window.__cf.save.shards);
+  await G(page, () => { const cf = window.__cf, g = cf.game; cf.S.tut = 0; g.wave = 11; cf.checkMissions(); });
+  const st = await G(page, () => ({ d: window.__cf.save.daily, shards: window.__cf.save.shards }));
+  assert(st.d.claimed && st.d.streak === 1 && st.shards >= sh0 + 40, 'daily reward + streak ' + JSON.stringify(st));
+  await G(page, () => { const g = window.__cf.game; g.grid.fill(null); g.coreHp = 1; g.phase = 'clear'; g.queue.length = 0; g.spawn('dart', null, 0, g.paths[0].len - 0.2); });
+  await page.waitForFunction(() => window.__cf.S.mode === 'over', null, { timeout: 15000 });
+  const d2 = await G(page, () => JSON.parse(localStorage.getItem('chromaFrontier.save.v1')).daily);
+  assert(d2.best === 11, 'daily best saved ' + JSON.stringify(d2));
+  await ctx.close();
+});
+
+await test('save migration: a v1.0 save keeps shards/upgrades/best and gains maps + missions', async () => {
+  const ctx = await browser.newContext({ viewport: { width: 1216, height: 684 } });
+  await ctx.addInitScript(() => { if (!sessionStorage.getItem('seeded')) { sessionStorage.setItem('seeded', '1'); localStorage.setItem('chromaFrontier.save.v1', JSON.stringify({ v: 1, shards: 321, upg: { atk: 3, gold: 1 }, settings: { music: false, sfx: true, lang: '' }, tutorialDone: true, best: 14, runs: 9, totalShards: 600 })); } });
+  const { page } = await open({ ctx, fresh: false });
+  const s = await G(page, () => ({ save: window.__cf.save, meta: window.__cf.game.meta, tut: window.__cf.S.tut }));
+  assert(s.save.v === 2 && s.save.shards === 321 && s.save.upg.atk === 3 && s.save.best === 14 && s.save.maps.ring.best === 14 && s.save.settings.music === false, JSON.stringify(s.save));
+  assert(Array.isArray(s.save.missions) && s.meta.atk === 3 && s.tut === 0, 'migrated + applied');
+  // Crossing is unlocked by the migrated best (14 >= 10)
+  await G(page, () => window.__cf.showMaps());
+  assert(await page.locator('[data-map=cross]:not([disabled])').count() === 1, 'Crossing unlocked from v1 best');
+  // corrupt data never crashes
+  await page.evaluate(() => localStorage.setItem('chromaFrontier.save.v1', '{"v":1,"shards":"lots","upg":null,"maps":7}'));
+  await page.reload(); await page.waitForFunction(() => window.__cf && window.__cf.game);
+  const c = await G(page, () => window.__cf.save);
+  assert(c.shards === 0 && typeof c.maps === 'object', 'corrupt save sanitized');
+  await ctx.close();
+});
+
+await test('skill cards show rarity + archetype; no midgame ad in the first 3 minutes of a session', async () => {
+  const { page, ctx } = await open({ query: '?nosdk=1&test=1&adfast=1' });
+  await G(page, () => { window.__cf.S.tut = 0; window.__cf.setWave(5); });
+  await page.waitForFunction(() => window.__cf.game.bossAlive, null, { timeout: 15000 });
+  await clearWave(page);
+  await page.waitForSelector('.card', { timeout: 8000 });
+  const st = await G(page, () => ({ calls: window.__cf.sdk.calls.filter(c => c.startsWith('requestAd')), ribbons: document.querySelectorAll('.card .ribbon').length, tags: document.querySelectorAll('.card .tag').length }));
+  assert(st.calls.length === 0, 'no midgame right after boot: ' + st.calls);
+  assert(st.ribbons === 3 && st.tags === 3, 'ribbons + tags');
+  await ctx.close();
+});
+
+await test('mobile portrait 390x844: crested wave preview, skill cards and game-over sheet fit and stay readable', async () => {
+  const { page, errors, ctx } = await open({ viewport: { width: 390, height: 844 }, touch: true, query: '?nosdk=1&test=1&adfast=1' });
+  await G(page, () => { const cf = window.__cf, g = cf.game; cf.S.tut = 0; g.grid.fill(null);
+    [['R', 3], ['O', 2], ['Y', 3], ['G', 2], ['B', 2], ['P', 2], ['R', 2], ['W', 2], ['Y', 2]].forEach(([c, t], i) => g.place([0, 2, 4, 6, 8, 12, 16, 17, 18][i], c, t));
+    cf.setWave(8); });
+  await page.waitForTimeout(5000);
+  await page.screenshot({ path: `${SHOTS}/mobile_portrait_wave8.png` });
+  await G(page, () => { window.__cf.setWave(5); });
+  await page.waitForFunction(() => window.__cf.game.bossAlive, null, { timeout: 15000 });
+  await clearWave(page);
+  await page.waitForSelector('.card', { timeout: 8000 });
+  await page.screenshot({ path: `${SHOTS}/mobile_portrait_skill_pick.png` });
+  await page.locator('.card').first().tap();
+  await G(page, () => { const g = window.__cf.game; g.grid.fill(null); g.coreHp = 1; g.phase = 'clear'; g.queue.length = 0; g.spawn('bubble', 'B', 0, g.paths[0].len - 0.2); });
+  await page.waitForFunction(() => window.__cf.S.mode === 'over', null, { timeout: 15000 });
+  await page.waitForSelector('[data-a=again]');
+  await page.waitForTimeout(400);
+  await page.screenshot({ path: `${SHOTS}/mobile_portrait_game_over.png` });
+  const fit = await G(page, () => { const r = document.getElementById('sheet').getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth && r.bottom <= innerHeight + 1; });
+  assert(fit, 'game over sheet inside the viewport (scrolls internally)');
+  assert(await page.locator('.killer').count() === 1, 'shows what killed you');
+  assert(errors.length === 0, errors.join(' | '));
   await ctx.close();
 });
 

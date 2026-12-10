@@ -1,12 +1,12 @@
 // Canvas 2D renderer: board, towers, enemies (greyscale -> tinted by hit color), effects, juice.
-import { Game, Ev, PATH, cellCenter, COLS, ROWS, WORLD_W, WORLD_H } from './sim';
-import { Col, HEX, SPRITE, ENEMY, EnemyKind, mergeResult } from './data';
+import { Game, Ev, cellCenter, COLS, ROWS, WORLD_W, WORLD_H, PathInfo, posOn, Enemy } from './sim';
+import { Col, HEX, SPRITE, ENEMY, EnemyKind, ENEMY_KINDS, mergeResult, COMPLEMENT, Aff } from './data';
 import { IMG, FX_ROWS, FX_SIZE, UNIT_W, UNIT_H, unitIndex } from './assets';
 
 interface Particle { x: number; y: number; vx: number; vy: number; life: number; max: number; col: string; size: number; g: number }
 interface Anim { kind: string; x: number; y: number; scale: number; t: number; dur: number; rot: number; alpha?: number }
 interface Line { pts: [number, number][]; col: string; w: number; t: number; dur: number; jag: boolean }
-interface Txt { x: number; y: number; s: string; col: string; t: number; dur: number; size: number }
+interface Txt { x: number; y: number; s: string; col: string; t: number; dur: number; size: number; glow?: string }
 interface Decal { x: number; y: number; col: string; r: number; rot: number; t: number }
 
 export interface DragInfo { from: number; sx: number; sy: number; over: number }
@@ -29,7 +29,11 @@ export class Renderer {
   shakeA = 0; flashA = 0; flashCol = '#fff'; vignette = 0;
   t = 0;
   bg: HTMLCanvasElement | null = null;
+  bgMap = '';
   enemySpr: Record<string, HTMLCanvasElement> = {};
+  paths: PathInfo[] = [];
+  /** localized short labels for weakness / resistance pop-ups */
+  labels = { weak: 'WEAK!', resist: 'RESIST', shift: 'SHIFT!', shield: 'SHIELD UP', summon: 'SUMMONS!' };
 
   constructor(cv: HTMLCanvasElement) {
     this.cv = cv;
@@ -56,7 +60,7 @@ export class Renderer {
 
   // ---------------- enemy sprites ----------------
   buildEnemySprites() {
-    const kinds: EnemyKind[] = ['blot', 'dart', 'brick', 'shell', 'wisp', 'king'];
+    const kinds: EnemyKind[] = ENEMY_KINDS;
     const cols: Col[] = ['R', 'B', 'Y', 'O', 'G', 'P', 'W', 'K'];
     for (const k of kinds) {
       const grey = document.createElement('canvas'); grey.width = grey.height = ENEMY_SPR;
@@ -104,9 +108,35 @@ export class Renderer {
         this.anim('void', ev.x, ev.y, ev.boss ? 1.6 : 1.1, 0.35);
         if (!ev.boss) this.text(ev.x, ev.y - 0.4, '✕', '#c79bff', 0.8, 0.6);
         break;
-      case 'dmg':
-        this.text(ev.x + (Math.random() - 0.5) * 0.3, ev.y, String(ev.v), ev.col === 'W' ? '#fffbe0' : ev.col === 'K' ? '#d4b0ff' : HEX[ev.col], ev.crit ? 0.62 : 0.4, 0.7);
+      case 'dmg': {
+        const base = ev.col === 'W' ? '#fffbe0' : ev.col === 'K' ? '#d4b0ff' : HEX[ev.col];
+        const x = ev.x + (Math.random() - 0.5) * 0.3;
+        if (ev.fx === 1) {
+          this.text(x, ev.y, ev.v + '!', base, ev.crit ? 0.72 : 0.56, 0.8, '#fff4a8');
+          if (ev.label) this.text(ev.x, ev.y - 0.42, this.labels.weak, '#ffe14d', 0.42, 0.9);
+        } else if (ev.fx === 2) {
+          this.text(x, ev.y, String(ev.v), '#8f94b8', 0.32, 0.6);
+          if (ev.label) this.text(ev.x, ev.y - 0.38, this.labels.resist, '#aab0d8', 0.32, 0.8);
+        } else this.text(x, ev.y, String(ev.v), base, ev.crit ? 0.62 : 0.4, 0.7);
         break;
+      }
+      case 'shieldbreak':
+        this.anim('ring', ev.x, ev.y, 1.4, 0.35);
+        this.burst(ev.x, ev.y, '#bff3ff', 16, 3.2);
+        this.shake(2);
+        break;
+      case 'split':
+        this.anim('splash', ev.x, ev.y, 1.1, 0.3);
+        break;
+      case 'bossphase': {
+        const txt = ev.kind === 'shift' ? this.labels.shift : ev.kind === 'shield' ? this.labels.shield : this.labels.summon;
+        const c = ev.col ? HEX[ev.col] : ev.kind === 'shield' ? '#9fe8ff' : '#ff7aa0';
+        this.anim('ring', ev.x, ev.y, 3, 0.5);
+        this.flash(c, 0.25); this.shake(5);
+        if (ev.col) for (let i = 0; i < 3; i++) this.burst(ev.x, ev.y, c, 14, 4);
+        this.text(WORLD_W / 2, Math.max(1.4, Math.min(WORLD_H - 1.4, ev.y - 0.8)), txt, c, 0.75, 1.3);
+        break;
+      }
       case 'kill': {
         const c = HEX[ev.col];
         this.burst(ev.x, ev.y, c, ev.kind === 'king' ? 40 : 12, 3.2);
@@ -142,11 +172,11 @@ export class Renderer {
       case 'invalid': break;
       case 'core':
         this.shake(6); this.vignette = 1;
-        { const [x, y] = PATH[PATH.length - 1]; this.burst(x, y, '#ff5a5a', 14, 3); }
+        { const [x, y] = this.corePos(); this.burst(x, y, '#ff5a5a', 14, 3); }
         break;
       case 'revive':
         this.flash('#bff7ff', 0.6); this.shake(6);
-        { const [x, y] = PATH[PATH.length - 1]; this.anim('ring', x, y, 5, 0.7); }
+        { const [x, y] = this.corePos(); this.anim('ring', x, y, 5, 0.7); }
         break;
       case 'gold': break;
     }
@@ -163,15 +193,18 @@ export class Renderer {
       this.parts.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 1, life: 0, max: 0.35 + Math.random() * 0.4, col, size: 0.05 + Math.random() * 0.07, g: 6 });
     }
   }
-  text(x: number, y: number, s: string, col: string, size: number, dur: number) {
+  text(x: number, y: number, s: string, col: string, size: number, dur: number, glow?: string) {
     if (this.txts.length > 80) this.txts.shift();
-    this.txts.push({ x, y, s, col, t: 0, dur, size });
+    this.txts.push({ x, y, s, col, t: 0, dur, size, glow });
   }
+  corePos(): [number, number] { const p = this.paths[0]?.pts; if (!p) return [6.5, 6.75]; const l = p[p.length - 1]; return [l[0], l[1]]; }
   shake(a: number) { this.shakeA = Math.min(14, Math.max(this.shakeA, a)); }
   flash(col: string, a: number) { this.flashCol = col; this.flashA = Math.max(this.flashA, a); }
 
   // ---------------- background ----------------
-  buildBg() {
+  buildBg(game: Game) {
+    this.paths = game.paths;
+    this.bgMap = game.map.id;
     const c = document.createElement('canvas');
     c.width = this.cv.width; c.height = this.cv.height;
     const g = c.getContext('2d')!;
@@ -196,19 +229,31 @@ export class Renderer {
     rr(g, this.wx(0.05), this.wy(0.05), cs * (WORLD_W - 0.1), cs * (WORLD_H - 0.1), cs * 0.4);
     g.fillStyle = '#2b2d4a'; g.fill();
     g.restore();
-    // path lane
+    // path lanes
     g.lineCap = 'round'; g.lineJoin = 'round';
-    g.beginPath();
-    PATH.forEach(([x, y], i) => i ? g.lineTo(this.wx(x), this.wy(y)) : g.moveTo(this.wx(x), this.wy(y)));
-    g.strokeStyle = '#1d1e33'; g.lineWidth = cs * 0.92; g.stroke();
-    g.strokeStyle = '#4b4f72'; g.lineWidth = cs * 0.78; g.stroke();
-    g.strokeStyle = '#575c84'; g.lineWidth = cs * 0.5; g.stroke();
-    // tiles
+    for (const [lw, col] of [[0.92, '#1d1e33'], [0.78, '#4b4f72'], [0.5, '#575c84']] as [number, string][]) {
+      for (const p of game.paths) {
+        g.beginPath();
+        p.pts.forEach(([x, y], i) => i ? g.lineTo(this.wx(x), this.wy(y)) : g.moveTo(this.wx(x), this.wy(y)));
+        g.strokeStyle = col; g.lineWidth = cs * lw; g.stroke();
+      }
+    }
+    // tiles (cells under a path are lane, not buildable)
     for (let i = 0; i < COLS * ROWS; i++) {
+      if (game.blocked[i]) continue;
       const [x, y] = cellCenter(i);
       const c0 = (i % COLS + Math.floor(i / COLS)) % 2;
       rr(g, this.wx(x - 0.46), this.wy(y - 0.46), cs * 0.92, cs * 0.92, cs * 0.16);
-      g.fillStyle = c0 ? '#3d4166' : '#434870'; g.fill();
+      if (game.boost[i]) {
+        const lg = g.createLinearGradient(this.wx(x - 0.46), this.wy(y - 0.46), this.wx(x + 0.46), this.wy(y + 0.46));
+        lg.addColorStop(0, '#6a4fb0'); lg.addColorStop(0.5, '#3e6fb8'); lg.addColorStop(1, '#2f9a8a');
+        g.fillStyle = lg; g.fill();
+        g.lineWidth = Math.max(2, cs * 0.05); g.strokeStyle = '#ffe9a0'; g.stroke();
+        // prism diamond mark in the tile corner
+        const dx = this.wx(x + 0.3), dy = this.wy(y - 0.3), ds = cs * 0.1;
+        g.beginPath(); g.moveTo(dx, dy - ds); g.lineTo(dx + ds * 0.75, dy); g.lineTo(dx, dy + ds); g.lineTo(dx - ds * 0.75, dy); g.closePath();
+        g.fillStyle = '#fff6cf'; g.fill();
+      } else { g.fillStyle = c0 ? '#3d4166' : '#434870'; g.fill(); }
       rr(g, this.wx(x - 0.46), this.wy(y - 0.46), cs * 0.92, cs * 0.22, cs * 0.16);
       g.fillStyle = '#ffffff10'; g.fill();
     }
@@ -219,7 +264,7 @@ export class Renderer {
   draw(game: Game, vs: ViewState, dt: number) {
     this.t += dt;
     const g = this.g, cs = this.cs;
-    if (!this.bg) this.buildBg();
+    if (!this.bg || this.bgMap !== game.map.id) this.buildBg(game);
     g.setTransform(1, 0, 0, 1, 0, 0);
     g.drawImage(this.bg!, 0, 0);
     g.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
@@ -231,9 +276,8 @@ export class Renderer {
     g.save();
     g.globalAlpha = 0.35;
     g.fillStyle = '#9aa0d0';
-    const total = PATH.slice(1).reduce((a, p, i) => a + Math.hypot(p[0] - PATH[i][0], p[1] - PATH[i][1]), 0);
-    for (let s = (this.t * 0.8) % 1; s < total; s += 1) {
-      const [x, y, a] = pathAt(s);
+    for (const p of game.paths) for (let s = (this.t * 0.8) % 1; s < p.len; s += 1) {
+      const [x, y, a] = pathAt(p, s);
       g.save(); g.translate(this.wx(x), this.wy(y)); g.rotate(a);
       g.beginPath(); g.moveTo(cs * 0.1, 0); g.lineTo(-cs * 0.06, -cs * 0.1); g.lineTo(-cs * 0.06, cs * 0.1); g.closePath(); g.fill();
       g.restore();
@@ -262,10 +306,21 @@ export class Renderer {
       g.globalAlpha = 1;
     }
 
+    // Prism tiles shimmer
+    for (const i of game.map.boost) {
+      const [x, y] = cellCenter(i);
+      const k = (this.t * 0.6 + i * 0.37) % 1;
+      g.save();
+      rr(g, this.wx(x - 0.46), this.wy(y - 0.46), cs * 0.92, cs * 0.92, cs * 0.16); g.clip();
+      g.globalAlpha = 0.35; g.strokeStyle = '#ffffff'; g.lineWidth = cs * 0.12;
+      const ox = this.wx(x - 0.9 + k * 1.8);
+      g.beginPath(); g.moveTo(ox, this.wy(y + 0.6)); g.lineTo(ox + cs * 0.6, this.wy(y - 0.6)); g.stroke();
+      g.restore();
+    }
     // tray: upcoming enemies of this wave
     this.drawTray(game);
     // portal & core
-    this.drawPortal();
+    for (const p of game.paths) this.drawPortal(p);
     this.drawCore(game);
 
     // pools
@@ -296,7 +351,7 @@ export class Renderer {
     if (vs.selected >= 0 && game.grid[vs.selected]) {
       const u = game.grid[vs.selected]!;
       const [x, y] = cellCenter(vs.selected);
-      const r = Math.min(game.unitRange(u), 12);
+      const r = Math.min(game.unitRange(u, vs.selected), 12);
       g.beginPath(); g.arc(this.wx(x), this.wy(y), r * cs, 0, 7);
       g.fillStyle = (u.col === 'J' ? '#ffffff' : HEX[u.col]) + '22'; g.fill();
       g.setLineDash([6, 6]); g.lineWidth = 2; g.strokeStyle = (u.col === 'J' ? '#ffffff' : HEX[u.col]) + 'aa'; g.stroke(); g.setLineDash([]);
@@ -404,6 +459,7 @@ export class Renderer {
       g.globalAlpha = k > 0.7 ? (1 - k) / 0.3 : 1;
       g.lineWidth = Math.max(2, sz * 0.16); g.strokeStyle = '#1a1530';
       const y = this.wy(tx.y - k * 0.6);
+      if (tx.glow) { g.save(); g.shadowColor = tx.glow; g.shadowBlur = sz * 0.6; g.strokeText(tx.s, this.wx(tx.x), y); g.restore(); }
       g.strokeText(tx.s, this.wx(tx.x), y);
       g.fillStyle = tx.col; g.fillText(tx.s, this.wx(tx.x), y);
     }
@@ -435,10 +491,8 @@ export class Renderer {
       const x = ax + (bx - ax) * m, y = ay + (by - ay) * m;
       if (k > 0.1 && k < 0.85) { g.globalAlpha = 0.5; this.drawGhostTrail(ax, ay, x, y); g.globalAlpha = 1; }
       this.drawFinger(x, y, k < 0.12 || k > 0.8);
-    } else if (vs.fingerPt) {
-      const k = (this.t % 1.2) / 1.2;
-      this.drawFinger(vs.fingerPt.x, vs.fingerPt.y + Math.sin(k * Math.PI * 2) * 6, k > 0.5);
     }
+    // vs.fingerPt (pointing at a DOM button) is drawn as a DOM overlay above the button by main.ts
 
     g.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     // core hit vignette
@@ -503,7 +557,7 @@ export class Renderer {
     }
   }
 
-  drawEnemy(e: import('./sim').Enemy) {
+  drawEnemy(e: Enemy) {
     const g = this.g, cs = this.cs;
     const d = ENEMY[e.kind];
     const x = this.wx(e.x), y0 = this.wy(e.y);
@@ -515,8 +569,14 @@ export class Renderer {
     const y = y0 + hop;
     const sq = e.hitT > 0 ? 1 + e.hitT * 0.8 : 1;
     const wv = size * sq, hv = size / sq;
-    g.drawImage(this.enemySpr[e.kind], x - wv / 2, y - hv * 0.6, wv, hv);
-    if (e.tint && e.tintAmt > 0.02) {
+    if (e.kind === 'shifter' && e.aff) {
+      // the Shifter wears its current color: hit it with the complement
+      const rg = g.createRadialGradient(x, y - hv * 0.1, 0, x, y - hv * 0.1, size * 0.8);
+      rg.addColorStop(0, hexA(HEX[e.aff], 0.55)); rg.addColorStop(1, hexA(HEX[e.aff], 0));
+      g.fillStyle = rg; g.beginPath(); g.arc(x, y - hv * 0.1, size * 0.8, 0, 7); g.fill();
+      g.drawImage(this.enemySpr[e.kind + e.aff], x - wv / 2, y - hv * 0.6, wv, hv);
+    } else g.drawImage(this.enemySpr[e.kind], x - wv / 2, y - hv * 0.6, wv, hv);
+    if (e.tint && e.tintAmt > 0.02 && e.kind !== 'shifter') {
       g.globalAlpha = Math.min(1, e.tintAmt);
       g.drawImage(this.enemySpr[e.kind + e.tint], x - wv / 2, y - hv * 0.6, wv, hv);
       g.globalAlpha = 1;
@@ -529,6 +589,20 @@ export class Renderer {
     // status
     if (e.slowT > 0) { g.strokeStyle = '#7cc4ff'; g.lineWidth = 2; g.beginPath(); g.ellipse(x, y0 + size * 0.28, size * 0.42, size * 0.14, 0, 0, 7); g.stroke(); }
     if (e.stunT > 0) for (let k = 0; k < 3; k++) { const a = this.t * 6 + k * 2.1; star(g, x + Math.cos(a) * size * 0.3, y - size * 0.55 + Math.sin(a) * size * 0.08, size * 0.08, '#ffe14d'); }
+    if (e.burnT > 0 && Math.random() < 0.35) this.parts.push({ x: e.x + (Math.random() - 0.5) * e.size, y: e.y - e.size * 0.6, vx: 0, vy: -0.8, life: 0, max: 0.35, col: Math.random() < 0.5 ? '#ff7a2a' : '#ffd23c', size: 0.07, g: -1 });
+    if (e.shield > 0) {
+      const k = e.shield / Math.max(1, e.shieldMax);
+      const r = size * 0.62;
+      g.save();
+      g.globalAlpha = 0.25 + 0.35 * k;
+      const rg = g.createRadialGradient(x - r * 0.3, y - hv * 0.15 - r * 0.3, r * 0.1, x, y - hv * 0.15, r);
+      rg.addColorStop(0, '#ffffffcc'); rg.addColorStop(0.6, '#9fe8ff55'); rg.addColorStop(1, '#6fd0ffcc');
+      g.fillStyle = rg; g.beginPath(); g.arc(x, y - hv * 0.15, r, 0, 7); g.fill();
+      g.globalAlpha = 0.7 + 0.3 * k; g.lineWidth = 2; g.strokeStyle = '#d8f8ff'; g.stroke();
+      g.restore();
+    }
+    if (e.aff && e.kind !== 'shifter') this.drawCrest(e.aff, x, y - hv * 0.62 - size * 0.1, size * 0.17);
+    if (e.kind === 'shifter' && e.aff) this.drawCrest(e.aff, x, y - hv * 0.7 - size * 0.12, size * 0.16);
     if (e.poisonT > 0) { g.fillStyle = '#7dff9e'; g.beginPath(); g.arc(x + Math.sin(this.t * 5 + e.id) * size * 0.2, y - size * 0.5 - ((this.t + e.id) % 1) * size * 0.3, size * 0.06, 0, 7); g.fill(); }
     // hp bar
     if (e.hp < e.maxHp || e.boss) {
@@ -536,32 +610,74 @@ export class Renderer {
       const by = y - hv * 0.65 - bh - 2;
       g.fillStyle = '#000a'; g.fillRect(x - bw / 2 - 1, by - 1, bw + 2, bh + 2);
       g.fillStyle = e.boss ? '#ff4d7a' : '#ff6b6b'; g.fillRect(x - bw / 2, by, bw * Math.max(0, e.hp / e.maxHp), bh);
+      if (e.shield > 0) { g.fillStyle = '#9fe8ff'; g.fillRect(x - bw / 2, by - 3, bw * Math.min(1, e.shield / e.shieldMax), 3); }
+      if (e.boss) {
+        // phase ticks
+        const th = e.kind === 'shifter' ? [0.75, 0.5, 0.25] : e.kind === 'bulwark' ? [0.66, 0.33] : [0.6, 0.3];
+        g.fillStyle = '#ffffffcc';
+        for (const t of th) g.fillRect(x - bw / 2 + bw * t - 1, by - 1, 2, bh + 2);
+      }
     }
     void cs;
   }
 
+  /** colored affinity crest: a gem with a dark outline */
+  drawCrest(aff: Aff, x: number, y: number, r: number) {
+    const g = this.g;
+    g.beginPath(); g.moveTo(x, y - r * 1.25); g.lineTo(x + r, y); g.lineTo(x, y + r * 1.05); g.lineTo(x - r, y); g.closePath();
+    g.fillStyle = HEX[aff]; g.fill();
+    g.lineWidth = Math.max(1.5, r * 0.35); g.strokeStyle = '#1a1530'; g.stroke();
+    g.beginPath(); g.moveTo(x - r * 0.35, y - r * 0.2); g.lineTo(x, y - r * 0.8); g.lineTo(x + r * 0.1, y - r * 0.35); g.closePath();
+    g.fillStyle = '#ffffffaa'; g.fill();
+  }
   drawTray(game: Game) {
     const g = this.g, cs = this.cs;
     const x0 = this.wx(1.25), y0 = this.wy(6.2), w = cs * 4.5, h = cs * 0.95;
-    rr(g, x0, y0, w, h, cs * 0.25); g.fillStyle = '#00000033'; g.fill();
-    const q = game.queue.slice(0, 9);
+    // during the break the tray previews the NEXT wave so you can prepare the right colors
+    const preview = game.phase === 'break';
+    const plan = preview ? game.next : game.spawnPlan;
+    const shifter = preview ? undefined : game.enemies.find(e => e.alive && e.kind === 'shifter');
+    const aff = preview ? game.nextAff : (shifter?.aff || game.waveAff);
+    rr(g, x0, y0, w, h, cs * 0.25); g.fillStyle = preview ? '#ffffff14' : '#00000033'; g.fill();
+    let ox = x0 + cs * 0.15;
+    if (aff) {
+      // weakness hint: [crest] -> [complement tower]
+      const bx = x0 + cs * 0.08, bw = cs * 1.42;
+      rr(g, bx, y0 + cs * 0.08, bw, h - cs * 0.16, cs * 0.2); g.fillStyle = '#0d0b1fcc'; g.fill();
+      g.lineWidth = 2; g.strokeStyle = hexA(HEX[aff], 0.9); g.stroke();
+      this.drawCrest(aff, bx + cs * 0.3, y0 + h / 2, cs * 0.16);
+      g.fillStyle = '#ffe14d'; g.font = `${Math.round(cs * 0.3)}px Jua, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle';
+      g.fillText('◀', bx + cs * 0.66, y0 + h / 2);
+      const comp = COMPLEMENT[aff];
+      const iw = cs * 0.5, ih = iw * UNIT_H / UNIT_W;
+      g.drawImage(IMG.units, unitIndex(SPRITE[comp]) * UNIT_W, 0, UNIT_W, UNIT_H, bx + cs * 1.08 - iw / 2, y0 + h / 2 - ih * 0.55, iw, ih);
+      ox = bx + bw + cs * 0.1;
+    }
+    const maxN = Math.max(3, Math.floor((x0 + w - ox - cs * 0.4) / (cs * 0.48)));
+    const q = plan.slice(0, maxN);
     const sz = cs * 0.5;
-    q.forEach((k, i) => {
-      const spr = this.enemySpr[k];
-      const big = k === 'king' ? 1.35 : 1;
-      g.globalAlpha = 0.85 - i * 0.07;
-      g.drawImage(spr, x0 + cs * 0.15 + i * sz * 0.95 - (big - 1) * sz / 2, y0 + h / 2 - sz * big * 0.55, sz * big, sz * big);
+    q.forEach((sp, i) => {
+      const spr = sp.kind === 'shifter' && sp.aff ? this.enemySpr['shifter' + sp.aff] : this.enemySpr[sp.kind];
+      const big = ENEMY[sp.kind].boss ? 1.35 : 1;
+      const ex = ox + i * sz * 0.95 - (big - 1) * sz / 2, ey = y0 + h / 2 - sz * big * 0.55;
+      g.globalAlpha = Math.max(0.35, 0.95 - i * 0.06);
+      g.drawImage(spr, ex, ey, sz * big, sz * big);
+      if (sp.aff && sp.kind !== 'shifter') this.drawCrest(sp.aff, ex + sz * big * 0.5, ey + sz * 0.08, sz * 0.14);
     });
     g.globalAlpha = 1;
-    if (game.queue.length > 9) {
+    if (plan.length > maxN) {
       g.font = `${Math.round(cs * 0.3)}px Jua, sans-serif`; g.fillStyle = '#ffffffaa'; g.textAlign = 'right'; g.textBaseline = 'middle';
-      g.fillText('+' + (game.queue.length - 9), x0 + w - cs * 0.12, y0 + h / 2);
+      g.fillText('+' + (plan.length - maxN), x0 + w - cs * 0.12, y0 + h / 2);
     }
   }
-  drawPortal() {
+  drawPortal(p: PathInfo) {
     const g = this.g, cs = this.cs;
-    const [px, py] = PATH[0];
-    const x = this.wx(px), y = this.wy(py - 0.4);
+    // a little inside the path start, in the walking direction
+    const [ax, ay] = p.pts[0], [bx, by] = p.pts[1];
+    const d = Math.hypot(bx - ax, by - ay) || 1;
+    const vertical = Math.abs(by - ay) > Math.abs(bx - ax);
+    const off = vertical ? 0 : 0.35;
+    const x = this.wx(ax + (bx - ax) / d * off), y = this.wy(vertical ? ay - 0.4 : ay + (by - ay) / d * off);
     for (let i = 0; i < 4; i++) {
       g.beginPath();
       g.ellipse(x, y, cs * (0.48 - i * 0.09), cs * (0.24 - i * 0.045), 0, this.t * (2 + i), this.t * (2 + i) + 4.5);
@@ -570,7 +686,7 @@ export class Renderer {
   }
   drawCore(game: Game) {
     const g = this.g, cs = this.cs;
-    const [px, py] = PATH[PATH.length - 1];
+    const [px, py] = this.corePos();
     const x = this.wx(px), y = this.wy(py + 0.15);
     const k = game.coreHp / game.coreMax;
     const rg = g.createRadialGradient(x, y, 0, x, y, cs * 0.9);
@@ -623,14 +739,11 @@ function jagged(pts: [number, number][]): [number, number][] {
   out.push(pts[pts.length - 1]);
   return out;
 }
-function pathAt(s: number): [number, number, number] {
-  for (let i = 0; i < PATH.length - 1; i++) {
-    const [ax, ay] = PATH[i], [bx, by] = PATH[i + 1];
-    const len = Math.hypot(bx - ax, by - ay);
-    if (s <= len) return [ax + (bx - ax) * s / len, ay + (by - ay) * s / len, Math.atan2(by - ay, bx - ax)];
-    s -= len;
+function pathAt(p: PathInfo, s: number): [number, number, number] {
+  for (const g of p.segs) {
+    if (s <= g.s0 + g.len) { const [x, y] = posOn(p, s); return [x, y, Math.atan2(g.by - g.ay, g.bx - g.ax)]; }
   }
-  const l = PATH[PATH.length - 1];
+  const l = p.pts[p.pts.length - 1];
   return [l[0], l[1], 0];
 }
 const easeOutBack = (k: number) => 1 + 2.7 * Math.pow(k - 1, 3) + 1.7 * Math.pow(k - 1, 2);
@@ -690,6 +803,54 @@ export function drawEnemyShape(g: CanvasRenderingContext2D, kind: EnemyKind, S: 
       for (const s of [-1, 1]) body(() => { g.beginPath(); g.ellipse(c + s * r * 1.15, c - r * 0.3, r * 0.75, r * 0.38, s * -0.5, 0, 7); }, '#e8e8f0');
       body(() => { g.beginPath(); g.arc(c, c, r, 0, 7); }, shade(c, c, r));
       eyes(c, c - r * 0.05, r * 0.38, r * 0.22);
+      break;
+    }
+    case 'bubble': {
+      // jelly with a little antenna (its shield is drawn live as a glassy bubble)
+      const r = S * 0.3;
+      g.beginPath(); g.moveTo(c, c - r * 0.9); g.quadraticCurveTo(c + r * 0.25, c - r * 1.4, c + r * 0.05, c - r * 1.55);
+      g.lineWidth = S * 0.03; g.strokeStyle = outline; g.stroke();
+      body(() => { g.beginPath(); g.arc(c + r * 0.05, c - r * 1.55, r * 0.16, 0, 7); }, '#e8e8f0');
+      body(() => { g.beginPath(); g.moveTo(c - r, c + r * 0.55); g.bezierCurveTo(c - r * 1.15, c - r * 1.05, c + r * 1.15, c - r * 1.05, c + r, c + r * 0.55);
+        for (let i = 0; i < 4; i++) g.quadraticCurveTo(c + r - (i + 0.5) * r * 0.5, c + r * 0.95, c + r - (i + 1) * r * 0.5, c + r * 0.55); }, shade(c, c, r));
+      eyes(c, c - r * 0.1, r * 0.34, r * 0.19);
+      break;
+    }
+    case 'splitter': {
+      // two fused lobes with a seam: pops into two minis
+      const r = S * 0.25;
+      for (const sx of [-1, 1]) body(() => { g.beginPath(); g.arc(c + sx * r * 0.62, c + r * 0.1, r * 0.95, 0, 7); }, shade(c + sx * r * 0.6, c, r));
+      g.setLineDash([S * 0.03, S * 0.03]); g.lineWidth = S * 0.025; g.strokeStyle = outline;
+      g.beginPath(); g.moveTo(c, c - r * 0.75); g.lineTo(c, c + r * 0.95); g.stroke(); g.setLineDash([]);
+      eyes(c - r * 0.62, c - r * 0.05, r * 0.25, r * 0.16);
+      eyes(c + r * 0.62, c - r * 0.05, r * 0.25, r * 0.16);
+      break;
+    }
+    case 'mini': {
+      const r = S * 0.3;
+      body(() => { g.beginPath(); g.arc(c, c + r * 0.15, r * 0.9, 0, 7); }, shade(c, c, r));
+      eyes(c, c, r * 0.36, r * 0.22, true);
+      break;
+    }
+    case 'shifter': {
+      // a faceted prism with a crown; gets its current color painted on at draw time
+      const r = S * 0.36;
+      body(() => { g.beginPath(); g.moveTo(c, c - r * 1.05); g.lineTo(c + r * 1.0, c - r * 0.15); g.lineTo(c + r * 0.6, c + r * 0.9); g.lineTo(c - r * 0.6, c + r * 0.9); g.lineTo(c - r * 1.0, c - r * 0.15); g.closePath(); }, shade(c, c, r));
+      g.lineWidth = S * 0.02; g.strokeStyle = '#3a3a48';
+      g.beginPath(); g.moveTo(c - r, c - r * 0.15); g.lineTo(c + r, c - r * 0.15); g.moveTo(c, c - r * 1.05); g.lineTo(c - r * 0.35, c - r * 0.15); g.lineTo(c, c + r * 0.9); g.lineTo(c + r * 0.35, c - r * 0.15); g.closePath(); g.stroke();
+      body(() => { g.beginPath(); g.moveTo(c - r * 0.45, c - r * 0.8); g.lineTo(c - r * 0.5, c - r * 1.35); g.lineTo(c - r * 0.18, c - r * 1.05); g.lineTo(c, c - r * 1.45); g.lineTo(c + r * 0.18, c - r * 1.05); g.lineTo(c + r * 0.5, c - r * 1.35); g.lineTo(c + r * 0.45, c - r * 0.8); g.closePath(); }, '#9a9aa8');
+      eyes(c, c + r * 0.25, r * 0.36, r * 0.18, true);
+      break;
+    }
+    case 'bulwark': {
+      // a fortress block with a crown and rivets
+      const r = S * 0.37;
+      body(() => { rr(g, c - r * 1.05, c - r * 0.7, r * 2.1, r * 1.65, r * 0.25); }, shade(c, c, r));
+      g.fillStyle = '#3a3a48';
+      for (const [dx, dy] of [[-0.8, -0.45], [0.8, -0.45], [-0.8, 0.7], [0.8, 0.7]]) { g.beginPath(); g.arc(c + dx * r, c + dy * r, r * 0.08, 0, 7); g.fill(); }
+      body(() => { g.beginPath(); g.moveTo(c - r * 0.65, c - r * 0.7); g.lineTo(c - r * 0.7, c - r * 1.25); g.lineTo(c - r * 0.3, c - r * 0.95); g.lineTo(c, c - r * 1.4); g.lineTo(c + r * 0.3, c - r * 0.95); g.lineTo(c + r * 0.7, c - r * 1.25); g.lineTo(c + r * 0.65, c - r * 0.7); g.closePath(); }, '#9a9aa8');
+      eyes(c, c - r * 0.05, r * 0.42, r * 0.17, true);
+      g.fillStyle = '#00000030'; g.fillRect(c - r * 0.7, c + r * 0.38, r * 1.4, r * 0.12);
       break;
     }
     case 'king': {

@@ -27,6 +27,36 @@ const EN = {
   t_R: 'Fire · 3x3 blast', t_B: 'Water · piercing slow beam', t_Y: 'Lightning · chains 4', t_O: 'Magma · chain blasts + stun',
   t_G: 'Acid · armor melt, spreads', t_P: 'Gravity · black hole pull', t_W: 'Light · map laser + haste aura',
   t_K: 'Void · executes weak foes', t_J: 'Prism Joker · merges with any tower',
+  c_ignite: 'Red hits burn for 3s', c_wildfire: 'Burning foes explode on death', c_frostbite: 'Slowed or stunned foes take +15% dmg',
+  c_deepfreeze: 'Blue beams can freeze foes', c_conductor: 'Chains +1 target, less falloff', c_supercell: 'Every 4th chain: x2 dmg, +4 targets',
+  c_prismatic: 'Weakness hits deal +50% more', c_adaptive: 'Enemies no longer resist', c_resonance: '+8% dmg per differently-colored neighbor',
+  c_prospector: 'Wave-clear gold +35%',
+  common: 'Common', rare: 'Rare', epic: 'Epic',
+  tag_burn: 'Burn', tag_frost: 'Frost', tag_chain: 'Chain', tag_prism: 'Prism', tag_gold: 'Gold', tag_power: 'Power',
+  upgStarter: 'Extra skill pick after wave 2',
+  maps: 'Maps', play: 'Play', map_ring: 'Prism Ring', map_cross: 'Crossing', map_twin: 'Twin Gates',
+  mapd_ring: 'One long road around the board', mapd_cross: 'The road cuts through the middle', mapd_twin: 'Two gates, two roads',
+  locked: 'Reach wave {n} on {map}', bestWave: 'Best wave',
+  daily: 'Daily Challenge', dailyShort: 'Daily', dailyReward: 'Reach wave 10 today: +{n}', dailyClaimed: 'Today\'s reward claimed', todayBest: 'Today\'s best', streak: 'Day streak',
+  newDay: 'New Daily Challenge available!',
+  mod_swift: 'Swift foes (+20% speed)', mod_rich: 'Rich start (+80 gold)', mod_glass: 'Glass core (half HP)', mod_tide: '{c} Tide: one color all day',
+  mod_armored: 'Armored foes', mod_lucky: 'Lucky summons (+15% mixed)', mod_giants: 'Giant bosses (+40% HP)', mod_frenzy: 'Frenzy: more, weaker foes',
+  missions: 'Missions', missionDone: 'Mission complete!',
+  ms_fusions: 'Mix colors {n}x in one run', ms_fusions1: 'Mix two colors into a new one', ms_bosses1: 'Defeat a boss', ms_wave: 'Reach wave {n}', ms_bosses: 'Defeat {n} boss(es) in one run', ms_weakKills: 'Finish {n} foes with a weakness hit',
+  ms_whites: 'Create a White tower', ms_blacks: 'Create a Black tower', ms_maxTier: 'Make a ★{n} tower', ms_shields: 'Break {n} shields in one run',
+  ms_epics: 'Pick an Epic skill', ms_mapWave: 'Reach wave {n} on {map}', ms_dailyWave: 'Reach wave {n} in the Daily Challenge', ms_noLeakWave: 'Clear wave {n} with no core damage',
+  killedBy: 'Defeated by', newBest: 'New best!', unlocksAt: '{map} unlocks at wave {n}', unlocked: 'New map unlocked: {map}!', progress: 'Progress',
+  e_blot: 'Blots', e_dart: 'Darts', e_brick: 'Bricks', e_shell: 'Shells', e_wisp: 'Wisps', e_bubble: 'Bubbles', e_splitter: 'Splitters', e_mini: 'Minis',
+  e_king: 'Grey King', e_shifter: 'Chroma Shifter', e_bulwark: 'Bulwark',
+  a_R: 'Red', a_B: 'Blue', a_Y: 'Yellow',
+  tipKiller_bubble: 'Tip: lightning (Yellow / Orange) shatters shields 3x faster', tipKiller_shell: 'Tip: Green acid melts armor', tipKiller_wisp: 'Tip: flyers ignore pools; use beams and chains',
+  tipKiller_splitter: 'Tip: Red splash handles splitters', tipKiller_mini: 'Tip: Red splash handles splitters', tipKiller_dart: 'Tip: Blue slows fast foes',
+  tipKiller_king: 'Tip: the King summons at 60% and 30%: keep splash damage', tipKiller_shifter: 'Tip: the Shifter changes color; mix all three secondaries',
+  tipKiller_bulwark: 'Tip: the Bulwark re-shields twice; lightning breaks shields, Green melts armor', tipKiller_aff: 'Tip: crested foes are weak to the opposite mix',
+  mixHint: 'Mix colors!', weakHint: 'Crested foes resist their color. Hit them with the opposite mix!',
+  lbl_weak: 'WEAK!', lbl_resist: 'RESIST', lbl_shift: 'COLOR SHIFT!', lbl_shield: 'SHIELD UP!', lbl_summon: 'SUMMONS!',
+  bi_king: 'Grey King: summons minions', bi_shifter: 'Chroma Shifter: changes color', bi_bulwark: 'Bulwark: shields return',
+  weakTo: 'weak to', boostTile: 'Prism tile: +35% dmg, +range', recipesWeak: 'Crest ◀ weak to',
 };
 type Dict = typeof EN;
 const KO: Dict = {
@@ -55,9 +85,45 @@ const KO: Dict = {
   t_R: '화염 · 3x3 폭발', t_B: '수류 · 관통 감속 빔', t_Y: '번개 · 4연쇄', t_O: '마그마 · 연쇄 폭발+기절',
   t_G: '산성 · 방어 감소, 전이', t_P: '중력 · 블랙홀 끌어당김', t_W: '빛 · 전체 레이저+공속 버프',
   t_K: '어둠 · 약한 적 즉사', t_J: '프리즘 조커 · 어떤 타워와도 합체',
+  c_ignite: '빨강 공격이 3초간 화상', c_wildfire: '화상 입은 적이 죽으면 폭발', c_frostbite: '감속·기절한 적 피해 +15%',
+  c_deepfreeze: '파랑 빔이 적을 얼림', c_conductor: '연쇄 +1, 감쇠 감소', c_supercell: '4번째 연쇄마다 피해 x2, +4',
+  c_prismatic: '약점 피해 +50%', c_adaptive: '적의 저항 무시', c_resonance: '다른 색 이웃마다 피해 +8%',
+  c_prospector: '웨이브 클리어 골드 +35%',
+  common: '일반', rare: '희귀', epic: '영웅',
+  tag_burn: '화염', tag_frost: '빙결', tag_chain: '연쇄', tag_prism: '프리즘', tag_gold: '골드', tag_power: '파워',
+  upgStarter: '웨이브 2 후 스킬 선택 +1',
+  maps: '맵', play: '플레이', map_ring: '프리즘 링', map_cross: '교차로', map_twin: '쌍둥이 관문',
+  mapd_ring: '보드를 도는 긴 길', mapd_cross: '길이 가운데를 가로질러요', mapd_twin: '관문 두 개, 길 두 개',
+  locked: '{map}에서 웨이브 {n} 도달', bestWave: '최고 웨이브',
+  daily: '일일 챌린지', dailyShort: '일일', dailyReward: '오늘 웨이브 10 도달: +{n}', dailyClaimed: '오늘 보상 받음', todayBest: '오늘 최고', streak: '연속 일수',
+  newDay: '새 일일 챌린지가 열렸어요!',
+  mod_swift: '빠른 적 (+20% 속도)', mod_rich: '부자 시작 (+80 골드)', mod_glass: '유리 코어 (체력 절반)', mod_tide: '{c} 물결: 하루 종일 한 색',
+  mod_armored: '단단한 적', mod_lucky: '행운 소환 (2차색 +15%)', mod_giants: '거대 보스 (+40% 체력)', mod_frenzy: '광란: 더 많고 약한 적',
+  missions: '미션', missionDone: '미션 완료!',
+  ms_fusions: '한 판에 색 조합 {n}번', ms_fusions1: '두 색을 섞어 새 색 만들기', ms_bosses1: '보스 처치하기', ms_wave: '웨이브 {n} 도달', ms_bosses: '한 판에 보스 {n}마리 처치', ms_weakKills: '약점 공격으로 적 {n}마리 처치',
+  ms_whites: '흰색 타워 만들기', ms_blacks: '검정 타워 만들기', ms_maxTier: '★{n} 타워 만들기', ms_shields: '한 판에 보호막 {n}개 깨기',
+  ms_epics: '영웅 스킬 고르기', ms_mapWave: '{map}에서 웨이브 {n} 도달', ms_dailyWave: '일일 챌린지 웨이브 {n} 도달', ms_noLeakWave: '코어 피해 없이 웨이브 {n} 클리어',
+  killedBy: '패배 원인', newBest: '최고 기록!', unlocksAt: '웨이브 {n}에서 {map} 해금', unlocked: '새 맵 해금: {map}!', progress: '진행도',
+  e_blot: '얼룩이', e_dart: '다트', e_brick: '벽돌이', e_shell: '껍데기', e_wisp: '도깨비불', e_bubble: '방울이', e_splitter: '분열체', e_mini: '꼬마',
+  e_king: '회색 왕', e_shifter: '크로마 변신자', e_bulwark: '철벽',
+  a_R: '빨강', a_B: '파랑', a_Y: '노랑',
+  tipKiller_bubble: '팁: 번개(노랑·주황)는 보호막을 3배 빨리 깨요', tipKiller_shell: '팁: 초록 산성이 방어를 녹여요', tipKiller_wisp: '팁: 비행 적은 장판을 무시해요. 빔·연쇄를 쓰세요',
+  tipKiller_splitter: '팁: 빨강 폭발로 분열체를 잡아요', tipKiller_mini: '팁: 빨강 폭발로 분열체를 잡아요', tipKiller_dart: '팁: 파랑이 빠른 적을 늦춰요',
+  tipKiller_king: '팁: 회색 왕은 60%·30%에서 소환해요. 광역 피해 준비', tipKiller_shifter: '팁: 변신자는 색이 바뀌어요. 2차색 세 가지를 모두 준비',
+  tipKiller_bulwark: '팁: 철벽은 보호막을 두 번 다시 켜요. 번개로 깨고 초록으로 녹이세요', tipKiller_aff: '팁: 문장 달린 적은 반대 조합색에 약해요',
+  mixHint: '색을 섞어요!', weakHint: '문장 달린 적은 자기 색에 강해요. 반대 조합색으로 공격!',
+  lbl_weak: '약점!', lbl_resist: '저항', lbl_shift: '색 변환!', lbl_shield: '보호막!', lbl_summon: '소환!',
+  bi_king: '회색 왕: 부하 소환', bi_shifter: '크로마 변신자: 색 변환', bi_bulwark: '철벽: 보호막 재생',
+  weakTo: '약점', boostTile: '프리즘 타일: 피해 +35%, 사거리 +', recipesWeak: '문장 ◀ 약점',
 };
 export const DICTS: Record<Lang, Dict> = { en: EN, ko: KO };
 let cur: Lang = 'en';
 export function setLang(l: Lang) { cur = l; document.documentElement.lang = l; }
 export function getLang() { return cur; }
+/** t() with {placeholders} */
+export function tf(k: string, p: Record<string, string | number>): string {
+  let s = t(k);
+  for (const key in p) s = s.split('{' + key + '}').join(String(p[key]));
+  return s;
+}
 export function t(k: keyof Dict | string): string { return (DICTS[cur] as Record<string, string>)[k] ?? (EN as Record<string, string>)[k] ?? k; }

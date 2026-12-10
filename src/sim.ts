@@ -1,33 +1,38 @@
 // Pure game simulation (no DOM). Renderer/audio read state and drain `events`.
 import {
   Col, PRIMARY, SECONDARY, TOWER, TIER_DMG, TIER_RATE, TIER_RANGE, ENEMY, EnemyKind, CARDS,
-  mergeResult, MergeResult, isPrimary, isSecondary, MAX_TIER,
+  mergeResult, MergeResult, isPrimary, isSecondary, MAX_TIER, Aff, AFFS, COMPLEMENT, WEAK_MUL, RESIST_MUL,
+  MapDef, MAPS, BOSS_CYCLE, DailyMod,
 } from './data';
 
 export const COLS = 5, ROWS = 5;
 export const WORLD_W = 7, WORLD_H = 7.35;
-/** Enemy path: up the left side, across the top, down the right side into the core. */
-export const PATH: [number, number][] = [[0.5, 7.35], [0.5, 0.5], [6.5, 0.5], [6.5, 6.75]];
-const SEG: { ax: number; ay: number; bx: number; by: number; len: number; s0: number }[] = [];
-let L = 0;
-for (let i = 0; i < PATH.length - 1; i++) {
-  const [ax, ay] = PATH[i], [bx, by] = PATH[i + 1];
-  const len = Math.hypot(bx - ax, by - ay);
-  SEG.push({ ax, ay, bx, by, len, s0: L });
-  L += len;
+interface Seg { ax: number; ay: number; bx: number; by: number; len: number; s0: number }
+export interface PathInfo { pts: [number, number][]; segs: Seg[]; len: number }
+export function buildPath(pts: [number, number][]): PathInfo {
+  const segs: Seg[] = [];
+  let L = 0;
+  for (let i = 0; i < pts.length - 1; i++) {
+    const [ax, ay] = pts[i], [bx, by] = pts[i + 1];
+    const len = Math.hypot(bx - ax, by - ay);
+    segs.push({ ax, ay, bx, by, len, s0: L });
+    L += len;
+  }
+  return { pts, segs, len: L };
 }
-export const PATH_LEN = L;
-export function pathPos(s: number): [number, number] {
-  if (s <= 0) return [PATH[0][0], PATH[0][1] - s * 0 + 0]; // waiting at the portal
-  for (const g of SEG) {
+export function posOn(p: PathInfo, s: number): [number, number] {
+  if (s <= 0) return [p.pts[0][0], p.pts[0][1]]; // waiting at the portal
+  for (const g of p.segs) {
     if (s <= g.s0 + g.len) {
       const t = (s - g.s0) / g.len;
       return [g.ax + (g.bx - g.ax) * t, g.ay + (g.by - g.ay) * t];
     }
   }
-  const last = PATH[PATH.length - 1];
+  const last = p.pts[p.pts.length - 1];
   return [last[0], last[1]];
 }
+/** Classic single path (map "ring"), kept for compatibility. */
+export const PATH: [number, number][] = MAPS[0].paths[0];
 export function cellCenter(idx: number): [number, number] {
   const c = idx % COLS, r = Math.floor(idx / COLS);
   return [1 + c + 0.5, 1 + r + 0.5];
@@ -40,7 +45,18 @@ export interface Enemy {
   slowT: number; slowAmt: number; stunT: number; poisonT: number; poisonDps: number; shredT: number; shred: number;
   pullT: number; tint: Col | null; tintAmt: number; hitT: number; acc: number; accT: number; accCol: Col; accCrit: boolean;
   alive: boolean; phase: number;
+  /** path index on multi-path maps */
+  pi: number;
+  /** color affinity crest (resists own color, weak to its complement) */
+  aff: Aff | null;
+  shield: number; shieldMax: number;
+  burnT: number; burnDps: number;
+  /** boss phase counter */
+  bph: number;
+  accFx: 0 | 1 | 2; shownWeak: boolean; shownResist: boolean; lastWeak: boolean;
 }
+export interface Spawn { kind: EnemyKind; aff: Aff | null; pi: number }
+export interface RunOpts { map?: string; mods?: DailyMod[]; daily?: boolean; tideAff?: Aff }
 export interface Proj { x: number; y: number; tx: number; ty: number; target: number; speed: number; dmg: number; radius: number; col: Col; alive: boolean }
 export interface Pool { x: number; y: number; r: number; t: number; t0: number; dps: number; col: 'G' | 'P'; shred: number; pull: number }
 export type Ev =
@@ -55,7 +71,10 @@ export type Ev =
   | { t: 'pool'; x: number; y: number; r: number; col: 'G' | 'P' }
   | { t: 'laser'; pts: [number, number][]; idx: number }
   | { t: 'execute'; x: number; y: number; boss: boolean }
-  | { t: 'dmg'; x: number; y: number; v: number; col: Col; crit: boolean }
+  | { t: 'dmg'; x: number; y: number; v: number; col: Col; crit: boolean; fx: 0 | 1 | 2; label: boolean }
+  | { t: 'shieldbreak'; x: number; y: number }
+  | { t: 'bossphase'; x: number; y: number; kind: 'summon' | 'shift' | 'shield'; col?: Col }
+  | { t: 'split'; x: number; y: number }
   | { t: 'kill'; x: number; y: number; col: Col; kind: EnemyKind; gold: number }
   | { t: 'bosskill'; x: number; y: number }
   | { t: 'core'; dmg: number }
@@ -98,26 +117,58 @@ export class Game {
   revived = false;
   pendingSkill = false;
   bossAlive = false;
-  stats = { kills: 0, merges: 0, fusions: 0, prisms: 0, bosses: 0, summons: 0, maxTier: 1, leaks: 0 };
+  stats = {
+    kills: 0, merges: 0, fusions: 0, prisms: 0, bosses: 0, summons: 0, maxTier: 1, leaks: 0,
+    weakKills: 0, whites: 0, blacks: 0, shields: 0, epics: 0, noLeakWave: 0,
+  };
   private nid = 1;
   hasteAura: number[] = new Array(COLS * ROWS).fill(0);
+  map: MapDef;
+  paths: PathInfo[];
+  blocked: boolean[] = new Array(COLS * ROWS).fill(false);
+  boost: boolean[] = new Array(COLS * ROWS).fill(false);
+  mods: DailyMod[];
+  daily: boolean;
+  tideAff: Aff;
+  /** the next wave, generated in advance so the break can preview it */
+  next: Spawn[] = [];
+  nextAff: Aff | null = null;
+  waveAff: Aff | null = null;
+  /** forced colors for the next summons (tutorial) */
+  forced: Col[] = [];
+  /** core damage taken per enemy type ("kind|aff") -> what killed you */
+  coreDmgBy: Record<string, number> = {};
+  leakedThisWave = false;
+  chainCount = 0;
+  pendingStarter = false;
+  private splitAcc = 0;
 
-  constructor(meta: Meta = {}, rng: Rng = Math.random) {
+  constructor(meta: Meta = {}, rng: Rng = Math.random, opts: RunOpts = {}) {
     this.meta = meta;
     this.rng = rng;
+    this.map = MAPS.find(m => m.id === opts.map) || MAPS[0];
+    this.paths = this.map.paths.map(buildPath);
+    for (const i of this.map.blocked) this.blocked[i] = true;
+    for (const i of this.map.boost) this.boost[i] = true;
+    this.mods = opts.mods || [];
+    this.daily = !!opts.daily;
+    this.tideAff = opts.tideAff || 'B';
     this.coreMax = 20 + 4 * (meta.core || 0);
+    if (this.mod('glass')) this.coreMax = Math.ceil(this.coreMax / 2);
     this.coreHp = this.coreMax;
-    this.gold = 60 + 25 * (meta.gold || 0);
-    // The instant-start hook: two Red towers ready to merge in the middle row.
-    this.place(11, 'R', 1);
-    this.place(13, 'R', 1);
+    this.gold = 60 + 25 * (meta.gold || 0) + (this.mod('rich') ? 80 : 0);
+    // The instant-start hook: two Red towers ready to merge in the middle of the board.
+    this.place(this.map.start[0], 'R', 1);
+    this.place(this.map.start[1], 'R', 1);
     for (let i = 0; i < (meta.headstart || 0); i++) {
       const idx = this.randomEmpty();
       if (idx >= 0) this.place(idx, PRIMARY[Math.floor(this.rng() * 3)], 1);
     }
     this.phase = 'break';
     this.phaseT = 2.0; // first wave starts 2s after boot
+    this.planWave(1);
   }
+  mod(m: DailyMod) { return this.mods.includes(m); }
 
   // ---------------- derived modifiers ----------------
   lvl(id: string) { return this.cards[id] || 0; }
@@ -136,12 +187,39 @@ export class Game {
     return Math.max(5, Math.round((20 + 6 * this.summons) * disc));
   }
   jokerCost() { return 180 + 120 * this.jokersBought; }
-  secondChance() { return 0.04 + 0.04 * (this.meta.second || 0) + 0.08 * this.lvl('lucky'); }
-  unitRange(u: Unit) {
-    const base = TOWER[u.col].range + TIER_RANGE * (u.tier - 1);
+  secondChance() { return 0.04 + 0.04 * (this.meta.second || 0) + 0.08 * this.lvl('lucky') + (this.mod('lucky') ? 0.15 : 0); }
+  unitRange(u: Unit, idx = -1) {
+    const base = TOWER[u.col].range + TIER_RANGE * (u.tier - 1) + (idx >= 0 && this.boost[idx] ? 0.4 : 0);
     return base * (1 + 0.12 * this.lvl('scope'));
   }
-  unitDmg(u: Unit) { return TOWER[u.col].dmg * Math.pow(TIER_DMG, u.tier - 1) * this.dmgMul(u.col); }
+  /** idx: grid cell (enables Prism-tile and Resonance bonuses) */
+  unitDmg(u: Unit, idx = -1) {
+    let d = TOWER[u.col].dmg * Math.pow(TIER_DMG, u.tier - 1) * this.dmgMul(u.col);
+    if (idx >= 0) {
+      if (this.boost[idx]) d *= 1.35;
+      const rs = this.lvl('resonance');
+      if (rs) d *= 1 + 0.08 * rs * this.neighborColors(idx, u.col);
+    }
+    return d;
+  }
+  neighborColors(idx: number, col: Col) {
+    const c = idx % COLS, r = Math.floor(idx / COLS);
+    const seen = new Set<Col>();
+    for (const [dc, dr] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const cc = c + dc, rr = r + dr;
+      if (cc < 0 || rr < 0 || cc >= COLS || rr >= ROWS) continue;
+      const o = this.grid[rr * COLS + cc];
+      if (o && o.col !== col && o.col !== 'J') seen.add(o.col);
+    }
+    return seen.size;
+  }
+  /** damage multiplier of a tower color against an affinity crest */
+  affMul(col: Col, aff: Aff | null): number {
+    if (!aff || col === 'W' || col === 'K' || col === 'J') return 1;
+    if (col === aff) return this.lvl('adaptive') ? 1 : RESIST_MUL;
+    if (COMPLEMENT[aff] === col) return WEAK_MUL + 0.5 * this.lvl('prismatic');
+    return 1;
+  }
   unitInterval(u: Unit, idx: number) {
     let iv = TOWER[u.col].interval * Math.pow(TIER_RATE, u.tier - 1);
     if (u.col === 'W') iv *= Math.pow(0.88, this.lvl('prismlight'));
@@ -159,7 +237,7 @@ export class Game {
   }
   randomEmpty(): number {
     const e: number[] = [];
-    this.grid.forEach((u, i) => { if (!u) e.push(i); });
+    this.grid.forEach((u, i) => { if (!u && !this.blocked[i]) e.push(i); });
     if (!e.length) return -1;
     return e[Math.floor(this.rng() * e.length)];
   }
@@ -172,7 +250,8 @@ export class Game {
     const idx = this.randomEmpty();
     let col: Col = PRIMARY[Math.floor(this.rng() * 3)];
     if (this.rng() < this.secondChance()) col = SECONDARY[Math.floor(this.rng() * 3)];
-    const tier = this.rng() < 0.1 * this.lvl('doubletap') ? 2 : 1;
+    let tier = this.rng() < 0.1 * this.lvl('doubletap') ? 2 : 1;
+    if (this.forced.length) { col = this.forced.shift()!; tier = 1; }
     this.place(idx, col, tier);
     this.events.push({ t: 'summon', idx, col });
     return idx;
@@ -197,7 +276,7 @@ export class Game {
   }
   /** Drag `from` onto `to`. Returns 'merge' | 'move' | 'swap' | 'none'. */
   drop(from: number, to: number): string {
-    if (from === to || from < 0 || to < 0) return 'none';
+    if (from === to || from < 0 || to < 0 || this.blocked[to]) return 'none';
     const a = this.grid[from], b = this.grid[to];
     if (!a) return 'none';
     if (!b) {
@@ -217,6 +296,8 @@ export class Game {
         if (ref > 0) { this.gold += ref; this.events.push({ t: 'gold', v: ref }); }
       }
       if (r.kind === 'prism') this.stats.prisms++;
+      if (r.col === 'W' && a.col !== 'W') this.stats.whites++;
+      if (r.col === 'K' && a.col !== 'K') this.stats.blacks++;
       this.events.push({ t: 'merge', idx: to, col: r.col, tier: r.tier, kind: r.kind });
       this.hitStop = Math.max(this.hitStop, r.kind === 'prism' ? 0.12 : 0.05);
       return 'merge';
@@ -245,51 +326,109 @@ export class Game {
   // ---------------- waves ----------------
   hpBase(n: number) {
     let h = 16 * Math.pow(1.16, n - 1) * (1 + 0.035 * (n - 1));
+    // the real pressure starts around waves 8-12
+    if (n > 7) h *= Math.pow(1.03, n - 7);
     if (n > 25) h *= Math.pow(1.05, n - 25);
-    return h;
+    return h * this.map.hp * (this.mod('frenzy') ? 0.8 : 1);
   }
-  startWave() {
-    this.wave++;
-    const n = this.wave;
+  pickPath(): number {
+    const sp = this.map.split;
+    if (sp.length === 1) return 0;
+    // deterministic interleave by share (no rng: keeps both lanes busy)
+    this.splitAcc += sp[1];
+    if (this.splitAcc >= 1) { this.splitAcc -= 1; return 1; }
+    return 0;
+  }
+  /** Generate wave n in advance (the break shows it in the tray). */
+  planWave(n: number) {
     const boss = this.isBossWave(n);
-    const q: EnemyKind[] = [];
+    const q: Spawn[] = [];
+    // wave affinity: from wave 3, never the same color twice in a row
+    let aff: Aff | null = null, frac = 0, aff2: Aff | null = null;
+    if (n >= 3) {
+      if (this.mod('tide')) aff = this.tideAff;
+      else { const opts = AFFS.filter(a => a !== this.nextAff); aff = opts[Math.floor(this.rng() * opts.length)]; }
+      frac = this.mod('tide') ? 0.85 : n < 6 ? 0.45 : n < 12 ? 0.65 : 0.72;
+      if (n >= 12 && !this.mod('tide')) { const o2 = AFFS.filter(a => a !== aff); aff2 = o2[Math.floor(this.rng() * o2.length)]; }
+    }
+    const pickAff = (): Aff | null => {
+      if (!aff) return null;
+      const r = this.rng();
+      if (r < frac) return aff;
+      if (aff2 && r < frac + 0.2) return aff2;
+      return null;
+    };
     if (boss) {
-      const esc = 5 + Math.floor(n / 5);
-      for (let i = 0; i < esc; i++) q.push(i % 2 ? 'dart' : 'blot');
-      q.splice(2, 0, 'king');
-      if (n >= 15) q.splice(4, 0, 'brick', 'shell');
+      const bt = BOSS_CYCLE[(n / 5 - 1) % BOSS_CYCLE.length];
+      const esc = 4 + Math.floor(n / 5);
+      for (let i = 0; i < esc; i++) q.push({ kind: i % 2 ? 'dart' : 'blot', aff: pickAff(), pi: this.pickPath() });
+      q.splice(2, 0, { kind: bt, aff: bt === 'shifter' ? (aff || 'R') : null, pi: 0 });
+      if (n >= 15) q.splice(4, 0, { kind: 'brick', aff: pickAff(), pi: this.pickPath() }, { kind: 'bubble', aff: pickAff(), pi: this.pickPath() });
+      if (n >= 25) q.push({ kind: 'splitter', aff: pickAff(), pi: this.pickPath() }, { kind: 'shell', aff: pickAff(), pi: this.pickPath() });
     } else {
-      const count = Math.min(34, 10 + Math.floor(n * 0.9));
+      // short, fast early waves; bigger ones later
+      let count = n <= 2 ? 8 : Math.min(34, 9 + Math.floor(n * 0.95));
+      if (this.mod('frenzy')) count = Math.round(count * 1.3);
       const w: [EnemyKind, number][] = [['blot', 5]];
       if (n >= 2) w.push(['dart', 2 + n * 0.05]);
       if (n >= 3) w.push(['brick', 1.2 + n * 0.04]);
       if (n >= 4) w.push(['wisp', 1.3]);
-      if (n >= 6) w.push(['shell', 1.4 + n * 0.04]);
+      if (n >= 6) w.push(['splitter', 1.2 + n * 0.03]);
+      if (n >= 7) w.push(['shell', 1.4 + n * 0.04]);
+      if (n >= 8) w.push(['bubble', 1.3 + n * 0.04]);
       const tot = w.reduce((a, b) => a + b[1], 0);
       for (let i = 0; i < count; i++) {
         let r = this.rng() * tot;
-        for (const [k, wt] of w) { r -= wt; if (r <= 0) { q.push(k); break; } }
-        if (q.length <= i) q.push('blot');
+        let kind: EnemyKind = 'blot';
+        for (const [k, wt] of w) { r -= wt; if (r <= 0) { kind = k; break; } }
+        q.push({ kind, aff: pickAff(), pi: this.pickPath() });
       }
+      // signature waves teach one counter at a time
+      if (n === 6) for (let i = 0; i < 4; i++) q[3 + i * 2] = { kind: 'splitter', aff: q[3 + i * 2].aff, pi: q[3 + i * 2].pi };
+      if (n === 8) for (let i = 0; i < 5; i++) q[2 + i * 2] = { kind: 'bubble', aff: q[2 + i * 2].aff, pi: q[2 + i * 2].pi };
     }
-    this.queue = q;
-    this.spawnInt = Math.max(0.42, Math.min(1.0, 15 / q.length));
+    this.next = q;
+    this.nextAff = aff;
+    this.nextN = n;
+  }
+  nextN = 0;
+  startWave() {
+    this.wave++;
+    const n = this.wave;
+    const boss = this.isBossWave(n);
+    if (!this.next.length || this.nextN !== n) this.planWave(n);
+    this.queue = this.next.map(x => x.kind);
+    this.spawnPlan = this.next;
+    this.waveAff = this.nextAff;
+    this.next = [];
+    this.leakedThisWave = false;
+    this.spawnInt = Math.max(0.42, Math.min(1.0, 15 / this.queue.length));
     this.spawnT = 0;
     this.phase = 'spawn';
     this.events.push({ t: 'wave', n, boss });
   }
-  spawn(kind: EnemyKind) {
+  spawnPlan: Spawn[] = [];
+  spawn(kind: EnemyKind, aff: Aff | null = null, pi = 0, s = -0.2, hpMul = 1): Enemy {
     const d = ENEMY[kind];
-    const hp = Math.round(this.hpBase(this.wave) * d.hp);
+    let hp = this.hpBase(Math.max(1, this.wave)) * d.hp * hpMul;
+    if (d.boss && this.mod('giants')) hp *= 1.4;
+    hp = Math.max(1, Math.round(hp));
+    const spd = d.speed * (1 + Math.min(0.35, this.wave * 0.007)) * (this.mod('swift') ? 1.2 : 1);
+    const p = this.paths[Math.min(pi, this.paths.length - 1)];
+    const [x, y] = posOn(p, s);
     const e: Enemy = {
-      id: this.nid++, kind, hp, maxHp: hp, s: -0.2, x: PATH[0][0], y: PATH[0][1],
-      speed: d.speed * (1 + Math.min(0.35, this.wave * 0.007)), armor: d.armor, core: d.core,
-      gold: d.gold + Math.floor(this.wave / 6), flying: !!d.flying, boss: !!d.boss, size: d.size,
+      id: this.nid++, kind, hp, maxHp: hp, s, x, y,
+      speed: spd, armor: Math.min(0.75, d.armor + (this.mod('armored') ? 0.15 : 0)), core: d.core,
+      gold: d.gold + (d.gold ? Math.floor(this.wave / 6) : 0), flying: !!d.flying, boss: !!d.boss, size: d.size,
       slowT: 0, slowAmt: 0, stunT: 0, poisonT: 0, poisonDps: 0, shredT: 0, shred: 0, pullT: 0,
       tint: null, tintAmt: 0, hitT: 0, acc: 0, accT: 0, accCol: 'R', accCrit: false, alive: true, phase: this.rng() * 6,
+      pi: Math.min(pi, this.paths.length - 1), aff, shield: 0, shieldMax: 0, burnT: 0, burnDps: 0, bph: 0,
+      accFx: 0, shownWeak: false, shownResist: false, lastWeak: false,
     };
+    if (d.shield) { e.shield = e.shieldMax = Math.round(hp * d.shield); }
     if (e.boss) { this.bossAlive = true; this.events.push({ t: 'bossspawn' }); }
     this.enemies.push(e);
+    return e;
   }
   skipBreak() { if (this.phase === 'break' && !this.pendingSkill && !this.over) this.phaseT = 0; }
 
@@ -300,6 +439,25 @@ export class Game {
     if (critable && this.lvl('crit') && this.rng() < 0.1 * this.lvl('crit')) { amt *= 2.5; crit = true; }
     const shred = e.shredT > 0 ? e.shred : 0;
     amt *= (1 - e.armor * (1 - Math.min(1, shred * 2))) * (1 + shred * 0.6);
+    const fb = this.lvl('frostbite');
+    if (fb && (e.slowT > 0 || e.stunT > 0)) amt *= 1 + 0.15 * fb;
+    const am = this.affMul(col, e.aff);
+    amt *= am;
+    const fx: 0 | 1 | 2 = am > 1 ? 1 : am < 1 ? 2 : 0;
+    if (fx) e.accFx = fx;
+    e.lastWeak = fx === 1;
+    if (e.shield > 0) {
+      // lightning shatters shields
+      const k = col === 'Y' || col === 'O' ? 3 : 1;
+      const absorbed = Math.min(e.shield, amt * k);
+      e.shield -= absorbed;
+      amt -= absorbed / k;
+      if (e.shield <= 0.5) {
+        e.shield = 0;
+        this.stats.shields++;
+        this.events.push({ t: 'shieldbreak', x: e.x, y: e.y });
+      }
+    }
     e.hp -= amt;
     e.hitT = 0.12;
     if (col !== 'J') {
@@ -308,6 +466,33 @@ export class Game {
     }
     e.acc += amt; e.accCol = col; e.accCrit = e.accCrit || crit;
     if (e.hp <= 0) this.kill(e);
+    else if (e.boss) this.bossTick(e);
+  }
+  /** Boss phases: King summons, Shifter changes color, Bulwark re-shields. */
+  bossTick(e: Enemy) {
+    const f = e.hp / e.maxHp;
+    const th = e.kind === 'shifter' ? [0.75, 0.5, 0.25] : e.kind === 'bulwark' ? [0.66, 0.33] : [0.6, 0.3];
+    if (e.bph >= th.length || f > th[e.bph]) return;
+    e.bph++;
+    if (e.kind === 'king') {
+      const n = 3 + Math.floor(this.wave / 15);
+      for (let i = 0; i < n; i++) {
+        const m = this.spawn(i % 2 ? 'dart' : 'blot', this.waveAff, e.pi, Math.max(0.05, e.s - 0.35 - i * 0.3), 1.2);
+        m.stunT = 0.3;
+      }
+      e.stunT = 0; e.slowT = 0;
+      this.events.push({ t: 'bossphase', x: e.x, y: e.y, kind: 'summon' });
+    } else if (e.kind === 'shifter') {
+      const cur = e.aff || 'R';
+      const nx = AFFS[(AFFS.indexOf(cur) + 1) % 3];
+      e.aff = nx; e.tint = nx; e.tintAmt = 1;
+      e.shownWeak = false; e.shownResist = false;
+      this.events.push({ t: 'bossphase', x: e.x, y: e.y, kind: 'shift', col: nx });
+    } else if (e.kind === 'bulwark') {
+      e.shield = e.shieldMax;
+      for (let i = 0; i < 2; i++) this.spawn('shell', this.waveAff, e.pi, Math.max(0.05, e.s - 0.4 - i * 0.4));
+      this.events.push({ t: 'bossphase', x: e.x, y: e.y, kind: 'shield' });
+    }
   }
   kill(e: Enemy) {
     if (!e.alive) return;
@@ -316,12 +501,25 @@ export class Game {
     const g = Math.max(1, Math.round(e.gold * (1 + 0.2 * this.lvl('bounty'))));
     this.gold += g;
     this.stats.kills++;
+    if (e.lastWeak) this.stats.weakKills++;
     this.events.push({ t: 'kill', x: e.x, y: e.y, col: e.tint || 'W', kind: e.kind, gold: g });
     if (e.boss) {
       this.stats.bosses++;
       this.bossAlive = this.enemies.some(o => o.alive && o.boss);
       this.events.push({ t: 'bosskill', x: e.x, y: e.y });
       this.hitStop = Math.max(this.hitStop, 0.25);
+    }
+    if (e.kind === 'splitter') {
+      for (const k of [-0.18, 0.18]) {
+        const m = this.spawn('mini', e.aff, e.pi, Math.max(0.05, e.s + k), 1.3);
+        m.stunT = 0.25;
+      }
+      this.events.push({ t: 'split', x: e.x, y: e.y });
+    }
+    if (e.burnT > 0 && this.lvl('wildfire')) {
+      const dmg = e.burnDps * 3 + e.maxHp * 0.08;
+      this.events.push({ t: 'boom', x: e.x, y: e.y, r: 1.0, col: 'R' });
+      for (const o of this.inRange(e.x, e.y, 1.0)) if (o !== e) { this.damage(o, dmg, 'R', false); o.burnT = Math.max(o.burnT, 1.5); o.burnDps = Math.max(o.burnDps, e.burnDps * 0.6); }
     }
     if (e.poisonT > 0) {
       // acid spreads to nearby enemies
@@ -331,16 +529,21 @@ export class Game {
     }
   }
   flushDmg(e: Enemy) {
-    if (e.acc >= 1) this.events.push({ t: 'dmg', x: e.x, y: e.y - e.size, v: Math.round(e.acc), col: e.accCol, crit: e.accCrit });
-    e.acc = 0; e.accT = 0; e.accCrit = false;
+    if (e.acc >= 1) {
+      let label = false;
+      if (e.accFx === 1 && !e.shownWeak) { e.shownWeak = true; label = true; }
+      if (e.accFx === 2 && !e.shownResist) { e.shownResist = true; label = true; }
+      this.events.push({ t: 'dmg', x: e.x, y: e.y - e.size, v: Math.round(e.acc), col: e.accCol, crit: e.accCrit, fx: e.accFx, label });
+    }
+    e.acc = 0; e.accT = 0; e.accCrit = false; e.accFx = 0;
   }
   inRange(x: number, y: number, r: number) {
     return this.enemies.filter(e => e.alive && e.s > 0 && Math.hypot(e.x - x, e.y - y) <= r + e.size * 0.5);
   }
   fire(u: Unit, idx: number): boolean {
     const [ux, uy] = cellCenter(idx);
-    const rng = this.unitRange(u);
-    const dmg = this.unitDmg(u);
+    const rng = this.unitRange(u, idx);
+    const dmg = this.unitDmg(u, idx);
     const col = u.col;
     if (col === 'J') return false;
     if (col === 'W') {
@@ -360,7 +563,7 @@ export class Game {
     this.events.push({ t: 'shoot', idx, col });
     switch (col) {
       case 'R': {
-        this.projs.push({ x: ux, y: uy - 0.2, tx: target.x, ty: target.y, target: target.id, speed: 9, dmg, radius: 1.0 * (1 + 0.25 * this.lvl('inferno')), col: 'R', alive: true });
+        this.projs.push({ x: ux, y: uy - 0.2, tx: target.x, ty: target.y, target: target.id, speed: 9, dmg, radius: 0.85 * (1 + 0.25 * this.lvl('inferno')), col: 'R', alive: true });
         break;
       }
       case 'B': {
@@ -373,8 +576,9 @@ export class Game {
           const t = Math.max(0, Math.min(1, ((e.x - ux) * dx + (e.y - uy) * dy) / len));
           const d = Math.hypot(e.x - (ux + dx * len * t), e.y - (uy + dy * len * t));
           if (d < 0.36 + e.size * 0.5) {
-            this.damage(e, dmg, 'B');
             if (!e.boss || this.rng() < 0.5) { e.slowT = Math.max(e.slowT, dur); e.slowAmt = Math.max(e.slowAmt, e.boss ? slow * 0.5 : slow); }
+            if (!e.boss && this.lvl('deepfreeze') && this.rng() < 0.2) e.stunT = Math.max(e.stunT, 0.8);
+            this.damage(e, dmg, 'B');
           }
         }
         this.events.push({ t: 'beam', x1: ux, y1: uy, x2, y2, w: 0.2 + 0.03 * u.tier });
@@ -382,7 +586,11 @@ export class Game {
       }
       case 'Y':
       case 'O': {
-        const jumps = col === 'Y' ? 4 + 2 * this.lvl('overcharge') : 4;
+        const cd = this.lvl('conductor');
+        let jumps = (col === 'Y' ? 4 + 2 * this.lvl('overcharge') : 4) + cd;
+        let mul = 1;
+        if (this.lvl('supercell') && ++this.chainCount % 4 === 0) { jumps += 4; mul = 2; }
+        const decay = 0.88 + 0.04 * cd;
         const hit: Enemy[] = [target];
         let cur = target;
         while (hit.length < jumps) {
@@ -398,7 +606,7 @@ export class Game {
         const pts: [number, number][] = [[ux, uy - 0.25], ...hit.map(e => [e.x, e.y] as [number, number])];
         this.events.push({ t: 'chain', pts, col });
         hit.forEach((e, i) => {
-          const m = Math.pow(0.88, i);
+          const m = Math.pow(decay, i) * mul;
           if (col === 'O') {
             const r = 0.75;
             const stun = 0.3 + 0.2 * this.lvl('magma');
@@ -463,7 +671,9 @@ export class Game {
     } else if (this.phase === 'spawn') {
       this.spawnT -= dt;
       if (this.spawnT <= 0 && this.queue.length) {
-        this.spawn(this.queue.shift()!);
+        this.queue.shift();
+        const sp = this.spawnPlan.shift();
+        if (sp) this.spawn(sp.kind, sp.aff, sp.pi); else this.spawn('blot');
         this.spawnT = this.spawnInt;
       }
       if (!this.queue.length) this.phase = 'clear';
@@ -491,7 +701,12 @@ export class Game {
       const mv = p.speed * dt;
       if (d <= mv) {
         p.alive = false;
-        for (const e of this.inRange(p.tx, p.ty, p.radius)) this.damage(e, p.dmg * (t && e === t ? 1 : 0.75), p.col, true);
+        const ig = this.lvl('ignite');
+        for (const e of this.inRange(p.tx, p.ty, p.radius)) {
+          const d = p.dmg * (t && e === t ? 1 : 0.75);
+          if (ig) { e.burnT = 3; e.burnDps = Math.max(e.burnDps, d * 0.2 * ig); }
+          this.damage(e, d, p.col, true);
+        }
         this.events.push({ t: 'boom', x: p.tx, y: p.ty, r: p.radius, col: p.col });
       } else { p.x += dx / d * mv; p.y += dy / d * mv; }
     }
@@ -520,6 +735,7 @@ export class Game {
       e.hitT = Math.max(0, e.hitT - dt);
       e.tintAmt = Math.max(0, e.tintAmt - dt * 0.05);
       if (e.poisonT > 0) { e.poisonT -= dt; this.damage(e, e.poisonDps * dt, 'G', false); if (!e.alive) continue; }
+      if (e.burnT > 0) { e.burnT -= dt; this.damage(e, e.burnDps * dt, 'R', false); if (!e.alive) continue; if (e.burnT <= 0) e.burnDps = 0; }
       if (e.shredT > 0) e.shredT -= dt; else e.shred = 0;
       e.accT += dt;
       if (e.accT > 0.35) this.flushDmg(e);
@@ -528,12 +744,16 @@ export class Game {
       if (e.slowT > 0) { e.slowT -= dt; v *= 1 - e.slowAmt; } else e.slowAmt = 0;
       if (e.pullT > 0) { e.pullT -= dt; v *= 0.3; }
       e.s += v * dt;
-      const [x, y] = pathPos(e.s);
+      const p = this.paths[e.pi];
+      const [x, y] = posOn(p, e.s);
       e.x = x; e.y = y;
-      if (e.s >= PATH_LEN) {
+      if (e.s >= p.len) {
         e.alive = false;
         this.coreHp -= e.core;
         this.stats.leaks++;
+        this.leakedThisWave = true;
+        const key = e.kind + '|' + (e.aff || '');
+        this.coreDmgBy[key] = (this.coreDmgBy[key] || 0) + e.core;
         if (e.boss) this.bossAlive = this.enemies.some(o => o.alive && o.boss);
         this.events.push({ t: 'core', dmg: e.core });
         if (this.coreHp <= 0) {
@@ -548,22 +768,30 @@ export class Game {
   }
   waveCleared() {
     const n = this.wave;
-    let bonus = 12 + 3 * n;
+    let bonus = Math.round((12 + 3 * n) * (1 + 0.35 * this.lvl('prospector')));
     const intr = this.lvl('interest');
     if (intr) bonus += Math.min(Math.floor(this.gold * 0.06 * intr), 40 * intr);
     this.gold += bonus;
+    if (!this.leakedThisWave && n >= 8) this.stats.noLeakWave = Math.max(this.stats.noLeakWave, n);
     this.events.push({ t: 'waveclear', n, bonus });
     this.phase = 'break';
-    this.phaseT = this.isBossWave(n) ? 4 : this.breakDur;
+    // early breaks are short so the first minutes move fast
+    this.phaseT = this.isBossWave(n) ? 4 : n < 4 ? 3 : this.breakDur;
+    this.planWave(n + 1);
     if (this.isBossWave(n)) this.pendingSkill = true;
+    else if (n === 2 && this.meta.starter) { this.pendingSkill = true; this.pendingStarter = true; }
   }
 
   // ---------------- skill cards ----------------
   offerCards(count = 3): string[] {
     const present = new Set(this.grid.filter(Boolean).map(u => u!.col));
+    const tags: Record<string, number> = {};
+    for (const id in this.cards) { const c = CARDS.find(x => x.id === id); if (c) tags[c.tag] = (tags[c.tag] || 0) + this.cards[id]; }
     const pool = CARDS.filter(c => this.lvl(c.id) < c.max).map(c => {
-      let w = [3, 2, 1][c.rarity];
+      let w = [6, 3, 1.2][c.rarity];
       if (typeof c.icon === 'string' && c.icon.length === 1 && present.has(c.icon as Col)) w *= 2.5;
+      // build momentum: cards of an archetype you already invested in show up more
+      if (tags[c.tag]) w *= 1 + Math.min(1.5, 0.5 * tags[c.tag]);
       return { id: c.id, w };
     });
     const out: string[] = [];
@@ -580,9 +808,10 @@ export class Game {
   }
   takeCard(id: string) {
     this.cards[id] = (this.cards[id] || 0) + 1;
+    if (CARDS.find(c => c.id === id)?.rarity === 2) this.stats.epics++;
     if (id === 'fortify') { this.coreMax += 6; this.coreHp = Math.min(this.coreMax, this.coreHp + 6); }
   }
-  resumeAfterSkill() { this.pendingSkill = false; }
+  resumeAfterSkill() { this.pendingSkill = false; this.pendingStarter = false; }
 
   // ---------------- rewarded: revive ----------------
   revive() {
@@ -597,7 +826,13 @@ export class Game {
   }
   shardsEarned(mult = 1) {
     const base = this.wave * 3 + this.stats.bosses * 10 + Math.floor(this.stats.kills / 12);
-    return Math.round(base * (1 + 0.12 * (this.meta.shard || 0)) * mult);
+    return Math.round(base * (1 + 0.12 * (this.meta.shard || 0)) * this.map.shard * mult);
+  }
+  /** what dealt the most core damage this run, as "kind|aff" */
+  killer(): string | null {
+    let best: string | null = null, v = 0;
+    for (const k in this.coreDmgBy) if (this.coreDmgBy[k] > v) { v = this.coreDmgBy[k]; best = k; }
+    return best;
   }
   hasMergeAvailable(): [number, number] | null {
     for (let i = 0; i < this.grid.length; i++) for (let j = 0; j < this.grid.length; j++) {
