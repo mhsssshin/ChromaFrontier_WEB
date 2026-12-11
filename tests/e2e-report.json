@@ -1,137 +1,168 @@
 {
-  "date": "2026-12-10T22:45:10.906Z",
-  "passed": 26,
-  "total": 26,
+  "date": "2026-12-11T03:47:57.725440+00:00",
+  "passed": 32,
+  "total": 32,
+  "note": "v1.2 full suite against dist/ (headless Chromium, Playwright 1.57), run in three ONLY-filtered chunks and merged: report-a (12), report-b (11), report-c (10)",
   "results": [
     {
       "name": "boots straight into wave 1 with no console errors (desktop 1216x684)",
       "ok": true,
-      "ms": 4778
+      "ms": 5293
     },
     {
       "name": "tutorial: first merge < 5s, two guided summons (Yellow, Red), then a guided first fusion (Orange)",
       "ok": true,
-      "ms": 3222
+      "ms": 3175
     },
     {
       "name": "merge rules: fusion (R+Y=O), prism (O+B=W, O+G=K), joker, invalid swap",
       "ok": true,
-      "ms": 263
+      "ms": 182
     },
     {
       "name": "waves progress and every 5th wave is a boss; boss kill -> happytime -> midgame -> 3 skill cards",
       "ok": true,
-      "ms": 43374
+      "ms": 37180
     },
     {
       "name": "rewarded 2x speed during wave break: mutes during ad, grants 3 min of 2x",
       "ok": true,
-      "ms": 10885
+      "ms": 9631
     },
     {
-      "name": "ad failure (unfilled) never blocks progress and gives no reward",
+      "name": "v1.2 ad failure (unfilled): the first offer is granted free, then ad CTAs are withdrawn (no dead buttons)",
       "ok": true,
-      "ms": 9625
+      "ms": 9020
     },
     {
       "name": "adblock: rewarded buttons marked blocked and give no reward; game fully playable",
       "ok": true,
-      "ms": 9378
+      "ms": 8142
     },
     {
       "name": "game over -> shards saved -> revive (rewarded) -> game over again -> play again (midgame) resets run",
       "ok": true,
-      "ms": 16664
+      "ms": 15522
     },
     {
       "name": "meta upgrades: buy with shards, persists across reload, applies to the next run",
       "ok": true,
-      "ms": 683
+      "ms": 562
     },
     {
       "name": "pause on blur/visibility; tap to resume; pause menu stops gameplay",
       "ok": true,
-      "ms": 3220
+      "ms": 3124
     },
     {
       "name": "language: English by default, Korean toggle in settings persists",
       "ok": true,
-      "ms": 2287
+      "ms": 2095
     },
     {
       "name": "SDK muteAudio setting is respected (?muteAudio=true)",
       "ok": true,
-      "ms": 239
+      "ms": 150
     },
     {
       "name": "mobile portrait 390x844: touch drag merges, summon tap works, no overflow",
       "ok": true,
-      "ms": 4699
+      "ms": 5256
     },
     {
       "name": "mobile landscape 800x450 and tablet 1080x607 layouts",
       "ok": true,
-      "ms": 7656
+      "ms": 7817
     },
     {
       "name": "desktop iframe sizes (907x510 inside an iframe, 1920x1080)",
       "ok": true,
-      "ms": 6699
+      "ms": 6685
     },
     {
       "name": "real CrazyGames SDK (local environment on localhost): init, events, rewarded ad callbacks never freeze the game",
       "ok": true,
-      "ms": 14826
+      "ms": 13566
     },
     {
       "name": "color affinity: weak x2 (complement), resist x0.5 (own color), WEAK label, lightning shatters shields, splitters split",
       "ok": true,
-      "ms": 238
+      "ms": 191
     },
     {
       "name": "bosses: King summons at 60%, Shifter changes color at 75%, Bulwark re-shields at 66%; boss rotation 5/10/15",
       "ok": true,
-      "ms": 1278
+      "ms": 1234
     },
     {
       "name": "maps: Crossing/Twin Gates lock behind progress, have path-blocked cells and Prism tiles; unlock via best wave",
       "ok": true,
-      "ms": 9498
+      "ms": 9242
     },
     {
       "name": "daily challenge: same seed/modifiers per day, deterministic waves, best + reward + streak saved",
       "ok": true,
-      "ms": 994
+      "ms": 879
     },
     {
       "name": "save migration: a v1.0 save keeps shards/upgrades/best and gains maps + missions",
       "ok": true,
-      "ms": 424
+      "ms": 287
     },
     {
       "name": "skill cards show rarity + archetype; no midgame ad in the first 3 minutes of a session",
       "ok": true,
-      "ms": 6636
+      "ms": 6070
     },
     {
       "name": "mobile portrait 390x844: crested wave preview, skill cards and game-over sheet fit and stay readable",
       "ok": true,
-      "ms": 13264
+      "ms": 12714
     },
     {
       "name": "v1.1.1 mobile/foldable viewports in a CrazyGames-style iframe (resized after load): board, grid, HUD, pixels",
       "ok": true,
-      "ms": 8070
+      "ms": 8221
     },
     {
       "name": "v1.1.1 mid-game fold/unfold + GPU cache loss during BOSS DOWN -> next-wave banners: recovers, no black blobs, banners queued",
       "ok": true,
-      "ms": 7290
+      "ms": 7170
+    },
+    {
+      "name": "v1.2 opening density: wave 1 is 14 foes at a <=0.6s spawn gap and 4 of them walk in immediately",
+      "ok": true,
+      "ms": 2200
+    },
+    {
+      "name": "v1.2 readable damage: chip damage folds into one running number and WEAK still prints once",
+      "ok": true,
+      "ms": 176
+    },
+    {
+      "name": "v1.2 right-hand intel: next boss, wave count and kill combo during play",
+      "ok": true,
+      "ms": 1110
+    },
+    {
+      "name": "v1.2 skip button sits in the HUD, clear of the board; portrait HUD still fits",
+      "ok": true,
+      "ms": 327
+    },
+    {
+      "name": "v1.2 game over: daily challenge card (seed + reward) starts today's seeded run in one tap",
+      "ok": true,
+      "ms": 1498
+    },
+    {
+      "name": "v1.2 no-ads game over offers a free revive instead of a dead ad button",
+      "ok": true,
+      "ms": 9221
     },
     {
       "name": "soak: 75s at 2x with bot merges, no errors, stable frame loop",
       "ok": true,
-      "ms": 78687
+      "ms": 98005
     }
   ]
 }

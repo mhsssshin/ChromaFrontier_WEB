@@ -6,7 +6,7 @@ import { IMG, FX_ROWS, FX_SIZE, UNIT_W, UNIT_H, unitIndex } from './assets';
 interface Particle { x: number; y: number; vx: number; vy: number; life: number; max: number; col: string; size: number; g: number }
 interface Anim { kind: string; x: number; y: number; scale: number; t: number; dur: number; rot: number; alpha?: number }
 interface Line { pts: [number, number][]; col: string; w: number; t: number; dur: number; jag: boolean }
-interface Txt { x: number; y: number; s: string; col: string; t: number; dur: number; size: number; glow?: string }
+interface Txt { x: number; y: number; s: string; col: string; t: number; dur: number; size: number; glow?: string; num?: number }
 interface Decal { x: number; y: number; col: string; r: number; rot: number; t: number }
 interface Banner { s: string; col: string; size: number; dur: number; t: number; glow?: string }
 /** cap on the canvas backing store (px) so big foldables / tablets don't exhaust GPU memory */
@@ -147,14 +147,18 @@ export class Renderer {
         break;
       case 'dmg': {
         const base = ev.col === 'W' ? '#fffbe0' : ev.col === 'K' ? '#d4b0ff' : HEX[ev.col];
-        const x = ev.x + (Math.random() - 0.5) * 0.3;
+        const x = ev.x + (Math.random() - 0.5) * 0.16;
+        // v1.2: numbers merge with a neighbour instead of stacking, and weakness hits give a small
+        // gold spark + micro-shake so a hit still *feels* like a hit without covering the board.
         if (ev.fx === 1) {
-          this.text(x, ev.y, ev.v + '!', base, ev.crit ? 0.72 : 0.56, 0.8, '#fff4a8');
+          this.textNum(x, ev.y, ev.v, base, ev.crit ? 0.66 : 0.5, 0.8, '#fff4a8');
           if (ev.label) this.text(ev.x, ev.y - 0.42, this.labels.weak, '#ffe14d', 0.42, 0.9);
+          this.burst(ev.x, ev.y, '#ffe14d', 3, 1.6);
+          this.shake(0.9);
         } else if (ev.fx === 2) {
-          this.text(x, ev.y, String(ev.v), '#8f94b8', 0.32, 0.6);
+          this.textNum(x, ev.y, ev.v, '#8f94b8', 0.3, 0.55);
           if (ev.label) this.text(ev.x, ev.y - 0.38, this.labels.resist, '#aab0d8', 0.32, 0.8);
-        } else this.text(x, ev.y, String(ev.v), base, ev.crit ? 0.62 : 0.4, 0.7);
+        } else this.textNum(x, ev.y, ev.v, base, ev.crit ? 0.56 : 0.34, 0.65);
         break;
       }
       case 'shieldbreak':
@@ -177,6 +181,8 @@ export class Renderer {
       case 'kill': {
         const c = HEX[ev.col];
         this.burst(ev.x, ev.y, c, ev.kind === 'king' ? 40 : 12, 3.2);
+        // v1.2 gold coin sparks on every kill: a killed foe pays out, so show it
+        this.burst(ev.x, ev.y - 0.1, '#ffd84a', ENEMY[ev.kind].boss ? 10 : 4, 2.4);
         this.anim('splash', ev.x, ev.y, 0.9, 0.3);
         if (this.decals.length > 70) this.decals.shift();
         this.decals.push({ x: ev.x + (Math.random() - 0.5) * 0.2, y: ev.y + (Math.random() - 0.5) * 0.2, col: c, r: 0.22 + Math.random() * 0.16, rot: Math.random() * 6, t: 0 });
@@ -233,6 +239,17 @@ export class Renderer {
   text(x: number, y: number, s: string, col: string, size: number, dur: number, glow?: string) {
     if (this.txts.length > 80) this.txts.shift();
     this.txts.push({ x, y, s, col, t: 0, dur, size, glow });
+  }
+  /** same as text() but a number that folds into a very young, nearby number of the same colour */
+  textNum(x: number, y: number, v: number, col: string, size: number, dur: number, glow?: string) {
+    for (const tx of this.txts) {
+      if (tx.num === undefined || tx.col !== col || tx.t > 0.24) continue;
+      if (Math.abs(tx.x - x) > 0.5 || Math.abs(tx.y - y) > 0.5) continue;
+      tx.num += v; tx.s = String(tx.num); tx.t = 0; tx.dur = Math.max(tx.dur, dur); tx.size = Math.max(tx.size, size);
+      return;
+    }
+    if (this.txts.length > 60) this.txts.shift();
+    this.txts.push({ x, y, s: String(v), col, t: 0, dur, size, glow, num: v });
   }
   corePos(): [number, number] { const p = this.paths[0]?.pts; if (!p) return [6.5, 6.75]; const l = p[p.length - 1]; return [l[0], l[1]]; }
   shake(a: number) { this.shakeA = Math.min(14, Math.max(this.shakeA, a)); }
@@ -643,7 +660,8 @@ export class Renderer {
     const d = ENEMY[e.kind];
     const x = this.wx(e.x), y0 = this.wy(e.y);
     const hop = e.flying ? Math.sin(e.phase) * cs * 0.06 - cs * 0.25 : -Math.abs(Math.sin(e.phase)) * cs * 0.06;
-    const size = d.size * 2 * cs * 1.05;
+    // v1.2: foes read bigger on the board (the benchmark games run 40–90 px sprites)
+    const size = d.size * 2 * cs * 1.05 * 1.1;
     // shadow
     g.globalAlpha = 0.35; g.fillStyle = '#000';
     g.beginPath(); g.ellipse(x, y0 + size * 0.3, size * 0.36, size * 0.12, 0, 0, 7); g.fill(); g.globalAlpha = 1;
@@ -662,8 +680,9 @@ export class Renderer {
       g.drawImage(this.enemySpr[e.kind + e.tint], x - wv / 2, y - hv * 0.6, wv, hv);
       g.globalAlpha = 1;
     }
-    if (e.hitT > 0.06) {
-      g.globalCompositeOperation = 'lighter'; g.globalAlpha = 0.5;
+    if (e.hitT > 0.02) {
+      // v1.2: a stronger, whiter hit flash so a hit registers instantly at 250 px thumbnails too
+      g.globalCompositeOperation = 'lighter'; g.globalAlpha = 0.25 + 0.6 * (e.hitT / 0.12);
       g.drawImage(this.enemySpr[e.kind], x - wv / 2, y - hv * 0.6, wv, hv);
       g.globalAlpha = 1; g.globalCompositeOperation = 'source-over';
     }

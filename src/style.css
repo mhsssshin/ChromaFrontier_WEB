@@ -86,7 +86,38 @@ button:disabled { cursor: default; }
 #breakBar .btn { min-height: 2.5em; font-size: 0.95em; }
 .port #breakBar { position: absolute; left: 0; right: 0; bottom: calc(100% + 0.5em); flex-direction: row; }
 .port #breakBar .btn { flex: 1; font-size: 0.85em; }
-#btnSkipTut { position: absolute; z-index: 6; left: 50%; transform: translateX(-50%); }
+#btnSkipTut { z-index: 6; font-size: 0.8em; padding: 0.26em 0.6em; min-height: 0; align-self: center; background: linear-gradient(#4a4f7c, #33365e); box-shadow: 0 0.15em 0 #1d1e3a, inset 0 1px 0 #ffffff33; }
+.port #hud { gap: 0.35em; padding: 0 0.4em; }
+.port .pill { font-size: 1.05em; padding: 0.18em 0.55em; }
+.port .pill.wave { min-width: 5.6em; }
+
+/* ---------- v1.2 right-hand intel panel (fills the column during waves) ---------- */
+.intel { display: flex; flex-direction: column; gap: 0.3em; }
+.port .intel { display: none; }
+.intel .ix { display: flex; align-items: center; gap: 0.35em; background: #0d0b1faa; border: 1px solid #ffffff1f; border-radius: 0.7em; padding: 0.28em 0.45em; font-size: 0.82em; min-height: 0; }
+.intel .ix.boss img { width: 1.9em; height: 1.9em; flex: none; }
+.intel .ix.boss.now { border-color: #ff4d7a99; box-shadow: 0 0 0.6em #ff4d7a55; }
+.intel .ixt { display: flex; flex-direction: column; line-height: 1.05; min-width: 0; flex: 1; }
+.intel .ixt b { font-weight: normal; font-size: 1em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.intel .ixt span { font-size: 0.78em; opacity: .75; white-space: nowrap; }
+.intel .ix.wave .wk { display: flex; align-items: center; gap: 0.05em; flex: none; }
+.intel .ix.wave .wk img { width: 1.15em; height: 1.15em; }
+.intel .ix.wave .wk img.crest { width: 0.7em; height: 0.95em; }
+.intel .ix.wave .wk .op { opacity: .85; font-size: 0.8em; color: #ffe14d; }
+.intel .ix.combo .bar { height: 0.32em; border-radius: 1em; background: #ffffff1c; overflow: hidden; width: 100%; }
+.intel .ix.combo .bar i { display: block; height: 100%; background: linear-gradient(90deg, #ffd23c, #ff7a3c); }
+.intel .ix.combo.hot { border-color: #ffd23c88; }
+.intel .ix.combo.hot b { color: #ffd84a; }
+
+/* ---------- v1.2 daily challenge card on the game-over screen ---------- */
+.dailycard { display: flex; align-items: center; gap: 0.5em; background: linear-gradient(90deg, #ffd84a1f, #ffffff0d); border: 2px solid #ffd84a55; border-radius: 0.9em; padding: 0.45em 0.55em; }
+.dailycard > img { width: 2.9em; height: 3.1em; border-radius: 0.35em; flex: none; }
+.dailycard .mi { flex: 1; display: flex; flex-direction: column; gap: 0.1em; min-width: 0; }
+.dailycard .mi .note { text-align: left; }
+.dailycard .mn { font-size: 1em; }
+.dailycard .btn { min-width: 5em; font-size: 0.92em; }
+.port .dailycard { flex-wrap: wrap; }
+.port .dailycard .btn { width: 100%; }
 
 /* ---------- tip / toast ---------- */
 #tip { position: absolute; z-index: 7; background: #0d0b1fee; border: 2px solid #ffffff33; border-radius: 0.7em; padding: 0.4em 0.7em; font-size: 0.95em; pointer-events: none; display: flex; align-items: center; gap: 0.4em; max-width: 16em; }

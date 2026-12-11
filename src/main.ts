@@ -35,6 +35,8 @@ const S = {
   modalStack: [] as (() => void)[],
   runMap: 'ring',
   daily: false,
+  adsDown: false,      // an ad could not be served (Basic Launch / no fill): no more dead ad CTAs
+  combo: 0, comboT: 0, // kill combo shown in the right-hand intel panel
   runMissions: [] as string[],   // missions completed during this run
   missionT: 0,
   prevBest: 0,
@@ -172,8 +174,6 @@ function layout() {
     Object.assign(ctl.style, { left: pad + 'px', top: (H - ctlH - pad) + 'px', width: (W - pad * 2) + 'px', height: ctlH + 'px' });
   }
   R.resize(W, H, { x: bx, y: by, cs });
-  const sk = $('btnSkipTut');
-  sk.style.top = (hudH + 6) + 'px';
 }
 
 // ------------------------------------------------------------------ static UI
@@ -212,11 +212,11 @@ function buildStaticUI() {
   $('btnNext').onclick = () => { click(); game.skipBreak(); };
   $('adJoker').onclick = () => {
     if (SDK.adblock) { toast(t('adblock')); return; }
-    rewarded(() => { const i = game.addJoker(); if (i < 0) toast('✕'); S.adJokerReadyAt = performance.now() + 120000; });
+    rewardedOrFree(() => { const i = game.addJoker(); if (i < 0) toast('✕'); S.adJokerReadyAt = performance.now() + 120000; });
   };
   $('adBoost').onclick = () => {
     if (SDK.adblock) { toast(t('adblock')); return; }
-    rewarded(() => { S.boostLeft = 180; S.speedIdx = 2; applySpeed(); });
+    rewardedOrFree(() => { S.boostLeft = 180; S.speedIdx = 2; applySpeed(); });
   };
   $('btnSkipTut').onclick = () => { click(); endTutorial(); };
   refreshMute();
@@ -289,15 +289,43 @@ function updateHUD(force = false) {
     $('btnNext').innerHTML = `${t('nextWave')} ▶▶ <span class="sub">${Math.ceil(game.phaseT)}</span>`;
     const now = performance.now();
     const aj = $<HTMLButtonElement>('adJoker');
-    aj.classList.toggle('hidden', now < S.adJokerReadyAt || game.randomEmpty() < 0);
+    aj.classList.toggle('hidden', !adsShowable() || now < S.adJokerReadyAt || game.randomEmpty() < 0);
     aj.classList.toggle('blocked', SDK.adblock);
     const ab = $<HTMLButtonElement>('adBoost');
-    ab.classList.toggle('hidden', S.boostLeft > 0 || !!save.upg.overdrive);
+    ab.classList.toggle('hidden', !adsShowable() || S.boostLeft > 0 || !!save.upg.overdrive);
     ab.classList.toggle('blocked', SDK.adblock);
   }
+  updateIntel();
 }
 function fmtTime(s: number) { s = Math.ceil(s); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; }
 function speeds() { return (S.boostLeft > 0 || save.upg.overdrive) ? [1, 1.5, 2] : [1, 1.5]; }
+
+// ------------------------------------------------------------------ right-hand intel panel (v1.2)
+/**
+ * v1.1 left the right column empty outside the between-wave break bar ("unfinished" look).
+ * v1.2 keeps it filled during combat with the next boss, the wave's weakness and the kill combo.
+ */
+function intelHTML(): string {
+  const bossNow = game.isBossWave() && (game.bossAlive || game.phase !== 'break');
+  const bw = bossNow ? game.wave : game.nextBossWave();
+  const bk = game.bossAt(bw);
+  const bossRow = bk
+    ? `<div class="ix boss${bossNow ? ' now' : ''}"><img src="${enemyIconURL(bk)}" alt=""><div class="ixt"><b>${t('e_' + bk)}</b><span>${bossNow ? t('bossNow') : tf('inWaves', { n: bw - Math.max(1, game.wave) })}</span></div></div>`
+    : '';
+  const aff = game.waveAff;
+  const waveRow = `<div class="ix wave"><div class="ixt"><b>${t('wave')} ${Math.max(1, game.wave)}</b><span>${game.waveLeft()} ${t('left')}</span></div>${aff
+    ? `<span class="wk"><img class="crest" src="${crestURL(aff)}" alt=""><span class="op">◀</span><img src="${icon(COMPLEMENT[aff])}" alt=""></span>` : ''}</div>`;
+  const comboRow = `<div class="ix combo${S.combo >= 5 ? ' hot' : ''}"><div class="ixt"><b>${t('combo')} ×${S.combo}</b><span>${'✦'.repeat(Math.min(3, Math.floor(S.combo / 8)))}</span></div><div class="bar"><i style="width:${Math.round(100 * Math.max(0, Math.min(1, S.comboT / 2.2)))}%"></i></div></div>`;
+  return bossRow + waveRow + comboRow;
+}
+function updateIntel() {
+  const el = $('intel');
+  if (!el) return;
+  const html = intelHTML();
+  if (el.dataset.sig === html) return;
+  el.dataset.sig = html;
+  el.innerHTML = html;
+}
 function cycleSpeed() { S.speedIdx = (S.speedIdx + 1) % speeds().length; applySpeed(); }
 function applySpeed() { const sp = speeds(); if (S.speedIdx >= sp.length) S.speedIdx = sp.length - 1; game.speed = sp[S.speedIdx]; updateHUDSoon(); }
 let hudDirty = true;
@@ -459,15 +487,34 @@ function adEnd() {
   refreshGameplay();
 }
 const AD_CB_STARTED = () => { AUDIO.adMute = true; AUDIO.apply(); };
-function rewarded(onReward: () => void) {
+/** ads can be offered right now: not blocked and no ad has failed this session (Basic Launch / no fill) */
+function adsOK() { return !SDK.adblock && !S.adsDown; }
+/** whether the ad CTA should exist at all (an adblocked player still sees the greyed button + reason) */
+function adsShowable() { return !S.adsDown; }
+/**
+ * v1.2 R6: on Basic Launch (and whenever nothing fills) an ad button used to be a dead button that only
+ * said "No ad available". Now the first offer is granted as a free bonus, the session stops offering ads,
+ * and the UI swaps to the free/gold alternatives instead of showing a button that cannot work.
+ */
+function rewardedOrFree(onReward: () => void) {
   AUDIO.unlock();
+  if (SDK.adblock) { toast(t('adblock')); return; }
   if (S.adActive) return;
+  if (!adsOK()) { onReward(); toast(t('freeBonus')); AUDIO.play('card'); updateHUD(); return; }
   adStart();
   $('adBlocker').classList.remove('hidden');
+  let done = false;
+  const give = (free: boolean) => {
+    if (done) return; done = true;
+    adEnd(); S.lastRewarded = performance.now();
+    onReward();
+    toast(t(free ? 'freeBonus' : 'rewardGot'));
+    AUDIO.play('card'); updateHUD();
+  };
   SDK.requestAd('rewarded', {
     adStarted: AD_CB_STARTED,
-    adFinished: () => { adEnd(); S.lastRewarded = performance.now(); onReward(); toast(t('rewardGot')); AUDIO.play('card'); updateHUD(); },
-    adError: (err) => { adEnd(); toast(err?.code === 'adblock' ? t('adblock') : t('noAd')); updateHUD(); },
+    adFinished: () => give(false),
+    adError: () => { S.adsDown = true; give(true); },
   });
 }
 /** Midgame ad at a natural break. Never blocks progress: `then` always runs. */
@@ -580,10 +627,10 @@ function cardHTML(id: string) {
 function rerollCost() { return 40 + 30 * game.stats.bosses; }
 function showSkills() {
   if (!S.offer.length) { finishSkills(); return; }
-  const canTakeAll = !S.takeAllUsed && S.offer.length > 1;
+  const canTakeAll = !S.takeAllUsed && S.offer.length > 1 && adsShowable();
   openModal(`<h2>${t('pickSkill')}</h2><div class="cards">${S.offer.map(cardHTML).join('')}</div>
     <div class="btnrow">
-      ${!S.rerollAdUsed ? `<button class="btn ad${SDK.adblock ? ' blocked' : ''}" data-a="radd"><i class="ic ic-ad"></i><i class="ic ic-reroll"></i>${t('reroll')}</button>` : ''}
+      ${!S.rerollAdUsed && adsShowable() ? `<button class="btn ad${SDK.adblock ? ' blocked' : ''}" data-a="radd"><i class="ic ic-ad"></i><i class="ic ic-reroll"></i>${t('reroll')}</button>` : ''}
       <button class="btn gold" data-a="rgold" ${game.gold < rerollCost() ? 'disabled' : ''}><i class="ic ic-reroll"></i>${t('reroll')} <i class="ic ic-coin"></i>${rerollCost()}</button>
       ${canTakeAll ? `<button class="btn ad${SDK.adblock ? ' blocked' : ''}" data-a="all"><i class="ic ic-ad"></i>${t('takeAll')}</button>` : ''}
     </div>`, (sh) => {
@@ -593,8 +640,7 @@ function showSkills() {
     });
     const radd = sh.querySelector<HTMLElement>('[data-a=radd]');
     if (radd) radd.onclick = () => {
-      if (SDK.adblock) { toast(t('adblock')); return; }
-      rewarded(() => { S.rerollAdUsed = true; S.offer = game.offerCards(); showSkills(); });
+      rewardedOrFree(() => { S.rerollAdUsed = true; S.offer = game.offerCards(); showSkills(); });
     };
     sh.querySelector<HTMLElement>('[data-a=rgold]')!.onclick = () => {
       if (game.gold < rerollCost()) return;
@@ -602,9 +648,8 @@ function showSkills() {
     };
     const all = sh.querySelector<HTMLElement>('[data-a=all]');
     if (all) all.onclick = () => {
-      if (SDK.adblock) { toast(t('adblock')); return; }
       const offer = [...S.offer];
-      rewarded(() => { S.takeAllUsed = true; offer.forEach(id => game.takeCard(id)); finishSkills(); });
+      rewardedOrFree(() => { S.takeAllUsed = true; offer.forEach(id => game.takeCard(id)); finishSkills(); });
     };
   });
 }
@@ -651,6 +696,17 @@ function recordRunBest() {
   }
 }
 function reviveCost() { return 30 + 3 * game.wave; }
+/** v1.2 D1 hook: today's seeded challenge card for the game-over screen. */
+function dailyCardHTML(): string {
+  const d = dailyInfo(dateKey());
+  const today = save.daily.date === dateKey() ? save.daily : { best: 0, claimed: false };
+  const seedTxt = (d.seed >>> 0).toString(36).toUpperCase().slice(0, 6);
+  return `<div class="dailycard"><img src="${mapThumb(mapById(d.map))}" alt=""><div class="mi">
+    <div class="mn">📅 ${t('daily')} <span class="note">${d.date}</span></div>
+    <div class="note">${t('map_' + d.map)} · ${d.mods.map(m => modName(m, d.tide)).join(' · ')}</div>
+    <div class="note">${tf('dailySeed', { s: seedTxt })} · ${t('todayBest')}: ${today.best} · 🔥${save.daily.streak} · ${today.claimed ? '✓ ' + t('dailyClaimed') : tf('dailyReward', { n: DAILY_REWARD })}</div></div>
+    <button class="btn gold" data-a="daily"><i class="ic ic-play"></i>${t('dailyJoin')}</button></div>`;
+}
 function showGameOver() {
   if (S.mode !== 'over') return;
   const canRevive = !game.revived;
@@ -676,6 +732,17 @@ function showGameOver() {
     if (nx && nx.unlock) unlockHTML = `<div class="unlock"><div>${tf('unlocksAt', { map: t('map_' + nx.id), n: nx.unlock.wave })}</div><div class="bar"><i style="width:${Math.min(100, Math.round(100 * best / nx.unlock.wave))}%"></i></div><div class="note">${best}/${nx.unlock.wave}</div></div>`;
   }
   const dailyHTML = S.daily ? `<div class="note">${save.daily.claimed ? '✓ ' + t('dailyClaimed') : tf('dailyReward', { n: DAILY_REWARD })} · 🔥${save.daily.streak}</div>` : '';
+  // v1.2 R5: a Day-1 hook right where the run ends — today's seeded challenge, one tap away
+  const dailyCard = dailyCardHTML();
+  // v1.2 R6: with no ads to serve choose the free revive instead of a dead ad button
+  const reviveRow = !canRevive ? '' : adsShowable()
+    ? `<div class="btnrow">
+      <button class="btn ad${SDK.adblock ? ' blocked' : ''}" data-a="revad"><i class="ic ic-ad"></i>${t('revive')}<span class="sub">${t('reviveDesc')}</span></button>
+      <button class="btn gold" data-a="revgem" ${save.shards < reviveCost() ? 'disabled' : ''}>${t('revive')} <i class="ic ic-gem"></i>${reviveCost()}</button></div>`
+    : `<div class="btnrow">
+      <button class="btn gold" data-a="revfree">${t('freeRevive')}<span class="sub">${t('reviveDesc')}</span></button>
+      <button class="btn" data-a="revgem" ${save.shards < reviveCost() ? 'disabled' : ''}>${t('revive')} <i class="ic ic-gem"></i>${reviveCost()}</button></div>`;
+  const dblBtn = !S.doubled && adsShowable() ? `<button class="btn ad wide${SDK.adblock ? ' blocked' : ''}" data-a="dbl"><i class="ic ic-ad"></i>${t('double')} <i class="ic ic-gem"></i>+${game.shardsEarned()}</button>` : '';
   openModal(`<h2>${t('gameOver')}</h2>
     <div class="note">${title}</div>
     <div class="stat"><span>${t('reached')}<br><span class="big">${game.wave}</span></span><span>${t('best')}<br><span class="big">${best}</span>${isNew ? `<br><span class="newbest">${t('newBest')}</span>` : ''}</span></div>
@@ -685,30 +752,29 @@ function showGameOver() {
     <div class="gemline">${t('shardsEarned')} <i class="ic ic-gem"></i><b>+${S.shardsAwarded}</b> <span class="note">(<i class="ic ic-gem"></i>${save.shards})</span></div>
     ${missionsHTML()}
     ${unlockHTML}${dailyHTML}
-    ${canRevive ? `<div class="btnrow">
-      <button class="btn ad${SDK.adblock ? ' blocked' : ''}" data-a="revad"><i class="ic ic-ad"></i>${t('revive')}<span class="sub">${t('reviveDesc')}</span></button>
-      <button class="btn gold" data-a="revgem" ${save.shards < reviveCost() ? 'disabled' : ''}>${t('revive')} <i class="ic ic-gem"></i>${reviveCost()}</button></div>` : ''}
-    ${!S.doubled ? `<button class="btn ad wide${SDK.adblock ? ' blocked' : ''}" data-a="dbl"><i class="ic ic-ad"></i>${t('double')} <i class="ic ic-gem"></i>+${game.shardsEarned()}</button>` : ''}
+    ${reviveRow}
+    ${dblBtn}
+    ${dailyCard}
     <div class="btnrow"><button class="btn" data-a="upg"><i class="ic ic-up"></i>${t('upgrades')}</button>
     <button class="btn" data-a="maps"><i class="ic ic-map"></i>${t('maps')}</button>
     <button class="btn gold" data-a="again"><i class="ic ic-play"></i>${t('playAgain')}</button></div>`, (sh) => {
     const revad = sh.querySelector<HTMLElement>('[data-a=revad]');
-    if (revad) revad.onclick = () => { if (SDK.adblock) { toast(t('adblock')); return; } rewarded(() => doRevive()); };
+    if (revad) revad.onclick = () => rewardedOrFree(() => doRevive());
+    const revfree = sh.querySelector<HTMLElement>('[data-a=revfree]');
+    if (revfree) revfree.onclick = () => { click(); doRevive(); };
     const revgem = sh.querySelector<HTMLElement>('[data-a=revgem]');
     if (revgem) revgem.onclick = () => {
       if (save.shards < reviveCost()) return;
       save.shards -= reviveCost(); writeSave(); doRevive();
     };
     const dbl = sh.querySelector<HTMLElement>('[data-a=dbl]');
-    if (dbl) dbl.onclick = () => {
-      if (SDK.adblock) { toast(t('adblock')); return; }
-      rewarded(() => {
-        S.doubled = true;
-        const extra = game.shardsEarned();
-        save.shards += extra; save.totalShards += extra; S.shardsAwarded += extra; writeSave();
-        showGameOver();
-      });
-    };
+    if (dbl) dbl.onclick = () => rewardedOrFree(() => {
+      S.doubled = true;
+      const extra = game.shardsEarned();
+      save.shards += extra; save.totalShards += extra; S.shardsAwarded += extra; writeSave();
+      showGameOver();
+    });
+    sh.querySelector<HTMLElement>('[data-a=daily]')!.onclick = () => { click(); closeModal(); midgame(() => newRun(false, { daily: true })); };
     sh.querySelector<HTMLElement>('[data-a=upg]')!.onclick = () => { click(); showUpgrades(showGameOver); };
     sh.querySelector<HTMLElement>('[data-a=maps]')!.onclick = () => { click(); showMaps(showGameOver, false); };
     sh.querySelector<HTMLElement>('[data-a=again]')!.onclick = () => { click(); closeModal(); const d = S.daily; midgame(() => newRun(false, d ? { daily: true } : { map: S.runMap })); };
@@ -759,6 +825,7 @@ function frame(now: number) {
     if (!game.canSummon()) endTutorial();
   } else vs.fingerPt = null;
   if (running) { S.missionT -= dt; if (S.missionT <= 0) { S.missionT = 0.5; checkMissions(); } }
+  if (S.comboT > 0) { S.comboT -= dt; if (S.comboT <= 0) { S.comboT = 0; S.combo = 0; } }
   $('btnSkipTut').classList.toggle('hidden', S.tut === 0 || !running);
   const fd = $<HTMLImageElement>('fingerDom');
   if (vs.fingerPt && S.mode === 'play') {
@@ -785,7 +852,12 @@ function handleEvent(ev: Ev) {
     }
     case 'laser': AUDIO.play('laser'); break;
     case 'boom': AUDIO.play('boom'); break;
-    case 'kill': AUDIO.play('kill'); break;
+    case 'kill':
+      AUDIO.play('kill');
+      // kill combo (right-hand panel): a foe finished within ~2 s keeps the chain alive
+      S.combo = S.comboT > 0 ? S.combo + 1 : 1;
+      S.comboT = 2.2;
+      break;
     case 'merge': AUDIO.play(ev.kind === 'prism' ? 'prism' : ev.kind === 'fusion' ? 'fusion' : 'merge', ev.tier); break;
     case 'core': AUDIO.play('core'); break;
     case 'bossspawn': {

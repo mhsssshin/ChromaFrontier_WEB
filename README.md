@@ -22,6 +22,16 @@ It is a web reimagining of the original *Chroma Frontier* (R/B/Y element identit
 - Portrait: board keeps the portal/core on screen and sits with the recipes as one block (less empty space above the board).
 - New e2e checks: 5 phone/foldable viewports inside a CrazyGames-style iframe resized after load, and a mid-game fold/unfold + cache-loss + BOSS DOWN/next-wave banner test with pixel sampling.
 
+## v1.2 (first-impression / quality pass)
+- **Opening minute**: wave 1 is 14 foes at a ~0.57 s spawn gap and 4 of them are already on the road when it starts (was 8 foes at 1.0 s), so the first screen is never empty.
+- **Readable combat**: damage is merged per foe over 0.55 s and chip damage under 6 % of a foe's max HP is not printed on its own (WEAK!/RESIST still shows once per foe), stronger hit flash, micro-shake and gold coin sparks, enemies drawn ~10 % larger.
+- **Right-hand intel panel**: next boss + how many waves away, foes left this wave, the wave's weakness pair and a kill combo gauge fill the column that used to be empty during combat.
+- **Skip moved into the HUD** (it used to sit over the top lane).
+- **Music**: the 3-note arpeggio loop is replaced by a 32-bar (~68 s) multi-track sequence (pad, walking bass, echoed lead, drums) with a boss layer (16th bass, brass stabs, busier hats); SFX levels normalized and the SDK mute path kept.
+- **No dead ad buttons on Basic Launch**: when a rewarded ad cannot be served the first offer is granted free and ad CTAs are withdrawn for the session (adblock still shows the greyed button + reason). The game-over sheet offers a free revive in that state.
+- **D1 hook**: the game-over sheet shows today's Daily Challenge card (date, map, modifiers, seed, today's best, streak, +40 shards) with a one-tap entry.
+- Covers rebuilt around a giant crowned boss + merge explosion + board with towers (readable at 250 px), both preview videos re-recorded; e2e 26 → **32 checks**.
+
 ## What's new in v1.1 (depth & replay)
 
 | Player-facing feature | What it does |
@@ -44,7 +54,7 @@ It is a web reimagining of the original *Chroma Frontier* (R/B/Y element identit
 ```bash
 npm install
 npm run dev          # http://localhost:5173  (real SDK runs in "local" mode on localhost)
-npm run build        # typecheck -> dist/ -> release/chroma-frontier-web-v1.1.1.zip
+npm run build        # typecheck -> dist/ -> release/chroma-frontier-web-v1.2.0.zip
 npm test             # headless Playwright QA against dist/ (needs `npx playwright install chromium`)
 npm run balance      # bots play the real simulation (casual + reasonable), prints the wave distribution per meta level/map
 ```
@@ -122,7 +132,7 @@ Technical (verified, see `tests/QA_CHECKLIST.md`):
 - [x] Pause on tab hide / blur, plus an iOS `AudioContext.resume()` on `touchend`.
 
 What **you** need to do in the [Developer Portal](https://developer.crazygames.com/):
-1. Create the game → upload `release/chroma-frontier-web-v1.1.1.zip` as **HTML5** (index.html at the zip root).
+1. Create the game → upload `release/chroma-frontier-web-v1.2.0.zip` as **HTML5** (index.html at the zip root) or the single-file build `release/chroma-frontier-single.html` (built with `python3 scripts/bundle_single.py dist`).
 2. Settings: orientation **both**, mobile **yes**; **Progress save: "Yes, using the Data module"**.
 3. Paste the description/controls/tags from `store_assets/listing.md`; upload the 3 covers (1920×1080, 800×1200, 800×800) and the 2 preview videos (`preview_landscape_1920x1080.mp4`, `preview_portrait_1080x1620.mp4`).
 4. Record 2 preview videos (15–20 s, no sound, no cursor): landscape 1080p 16:9 and portrait 1080p 2:3. Tip: play at 1.5x, show a merge → fusion → boss kill → skill pick.
@@ -141,9 +151,9 @@ src/sdk.ts            CrazyGames SDK v3 wrapper + local stub
 src/audio.ts          WebAudio synthesized SFX + generative music
 src/save.ts, i18n.ts  persistence, EN/KO strings
 scripts/              atlas, font subset, hi-res art render, covers, zip, balance bot, preview recorder
-tests/                Playwright e2e (26 checks), QA checklist, reports
+tests/                Playwright e2e (32 checks), QA checklist, reports
 store_assets/         covers, preview videos, logo, listing text
-release/              upload-ready zip
+release/              upload-ready zip + single-file build (bundle_single.py)
 ```
 
 ## Credits & licenses

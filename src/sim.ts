@@ -226,6 +226,11 @@ export class Game {
     return iv / (1 + 0.12 * this.lvl('haste') + this.hasteAura[idx]);
   }
   isBossWave(n = this.wave) { return n > 0 && n % 5 === 0; }
+  /** v1.2: the right-hand panel previews which boss is coming and when. */
+  nextBossWave() { let n = Math.max(1, this.wave); while (n % 5 !== 0) n++; return n; }
+  bossAt(n: number): EnemyKind | null { return n > 0 && n % 5 === 0 ? BOSS_CYCLE[(n / 5 - 1) % BOSS_CYCLE.length] : null; }
+  /** foes still to come in this wave (queue + alive) */
+  waveLeft() { return this.queue.length + this.enemies.filter(e => e.alive).length; }
 
   // ---------------- grid ops ----------------
   place(idx: number, col: Col, tier: number): Unit {
@@ -367,7 +372,9 @@ export class Game {
       if (n >= 25) q.push({ kind: 'splitter', aff: pickAff(), pi: this.pickPath() }, { kind: 'shell', aff: pickAff(), pi: this.pickPath() });
     } else {
       // short, fast early waves; bigger ones later
-      let count = n <= 2 ? 8 : Math.min(34, 9 + Math.floor(n * 0.95));
+      // v1.2: a busy first screen. Wave 1 used to be 8 foes over 8 s — the first impression has to
+      // read as "a horde", so it is 14 foes at a 0.57 s spawn gap now.
+      let count = n === 1 ? 14 : n === 2 ? 13 : Math.min(34, 11 + Math.floor(n * 0.95));
       if (this.mod('frenzy')) count = Math.round(count * 1.3);
       const w: [EnemyKind, number][] = [['blot', 5]];
       if (n >= 2) w.push(['dart', 2 + n * 0.05]);
@@ -402,9 +409,23 @@ export class Game {
     this.waveAff = this.nextAff;
     this.next = [];
     this.leakedThisWave = false;
-    this.spawnInt = Math.max(0.42, Math.min(1.0, 15 / this.queue.length));
+    // v1.2: tighter spawn gaps (0.5–0.9 s instead of 0.42–1.0 s from 15/len) so waves pour in
+    this.spawnInt = Math.max(0.5, Math.min(0.9, 8 / this.queue.length));
     this.spawnT = 0;
     this.phase = 'spawn';
+    // v1.2: the opening waves walk in as a group so the very first screen is never empty
+    if (n <= 2) {
+      const burst = Math.min(4, this.spawnPlan.length);
+      for (let i = 0; i < burst; i++) {
+        const sp = this.spawnPlan.shift(); this.queue.shift();
+        if (!sp) break;
+        const e = this.spawn(sp.kind, sp.aff, sp.pi);
+        e.s = 0.4 + i * 0.9;
+        const [x, y] = posOn(this.paths[e.pi], e.s);
+        e.x = x; e.y = y;
+      }
+      this.spawnT = this.spawnInt;
+    }
     this.events.push({ t: 'wave', n, boss });
   }
   spawnPlan: Spawn[] = [];
@@ -528,14 +549,26 @@ export class Game {
       for (const o of near) { o.poisonT = Math.max(o.poisonT, 2); o.poisonDps = Math.max(o.poisonDps, e.poisonDps); }
     }
   }
+  /**
+   * v1.2 readability: damage is merged per foe over a longer window and small chip damage (acid ticks,
+   * splash falloff, burn) is folded into the running total instead of printing its own number, so
+   * dozens of floating numbers no longer cover the towers and the road.
+   * WEAK!/RESIST is still shown once per foe (it is the colour lesson), and boss hits always print.
+   */
   flushDmg(e: Enemy) {
-    if (e.acc >= 1) {
+    const needLabel = (e.accFx === 1 && !e.shownWeak) || (e.accFx === 2 && !e.shownResist);
+    const minShow = e.boss ? 1 : Math.max(3, e.maxHp * 0.06);
+    if (e.acc >= 1 && (e.acc >= minShow || needLabel)) {
       let label = false;
-      if (e.accFx === 1 && !e.shownWeak) { e.shownWeak = true; label = true; }
-      if (e.accFx === 2 && !e.shownResist) { e.shownResist = true; label = true; }
+      if (needLabel) {
+        if (e.accFx === 1) e.shownWeak = true; else e.shownResist = true;
+        label = true;
+      }
       this.events.push({ t: 'dmg', x: e.x, y: e.y - e.size, v: Math.round(e.acc), col: e.accCol, crit: e.accCrit, fx: e.accFx, label });
+      e.acc = 0;
     }
-    e.acc = 0; e.accT = 0; e.accCrit = false; e.accFx = 0;
+    // below the threshold the total is kept (the next window adds to it)
+    e.accT = 0; e.accCrit = false; e.accFx = 0;
   }
   inRange(x: number, y: number, r: number) {
     return this.enemies.filter(e => e.alive && e.s > 0 && Math.hypot(e.x - x, e.y - y) <= r + e.size * 0.5);
@@ -738,7 +771,7 @@ export class Game {
       if (e.burnT > 0) { e.burnT -= dt; this.damage(e, e.burnDps * dt, 'R', false); if (!e.alive) continue; if (e.burnT <= 0) e.burnDps = 0; }
       if (e.shredT > 0) e.shredT -= dt; else e.shred = 0;
       e.accT += dt;
-      if (e.accT > 0.35) this.flushDmg(e);
+      if (e.accT > 0.55) this.flushDmg(e);
       let v = e.speed;
       if (e.stunT > 0) { e.stunT -= dt; v = 0; }
       if (e.slowT > 0) { e.slowT -= dt; v *= 1 - e.slowAmt; } else e.slowAmt = 0;

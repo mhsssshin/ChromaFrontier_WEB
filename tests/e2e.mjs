@@ -200,7 +200,7 @@ await test('rewarded 2x speed during wave break: mutes during ad, grants 3 min o
   await ctx.close();
 });
 
-await test('ad failure (unfilled) never blocks progress and gives no reward', async () => {
+await test('v1.2 ad failure (unfilled): the first offer is granted free, then ad CTAs are withdrawn (no dead buttons)', async () => {
   const { page, ctx } = await open({ query: '?nosdk=1&test=1&adfail=1' });
   await G(page, () => { window.__cf.S.tut = 0; });
   await page.waitForFunction(() => window.__cf.game.wave === 1);
@@ -209,9 +209,14 @@ await test('ad failure (unfilled) never blocks progress and gives no reward', as
   const units = await G(page, () => window.__cf.game.grid.filter(Boolean).length);
   await page.click('#adJoker');
   await page.waitForSelector('.toast', { timeout: 4000 });
-  const st = await G(page, () => ({ units: window.__cf.game.grid.filter(Boolean).length, adActive: window.__cf.S.adActive, blocker: document.getElementById('adBlocker').classList.contains('hidden'), toast: document.querySelector('.toast').textContent }));
-  assert(st.units === units && !st.adActive && st.blocker, 'no reward, UI unblocked');
-  assert(/No ad/.test(st.toast), 'toast shown: ' + st.toast);
+  const st = await G(page, () => ({ units: window.__cf.game.grid.filter(Boolean).length, adActive: window.__cf.S.adActive, adsDown: window.__cf.S.adsDown, blocker: document.getElementById('adBlocker').classList.contains('hidden'), toast: document.querySelector('.toast').textContent }));
+  assert(st.units === units + 1, 'the offer is still granted on a no-fill (Basic Launch): ' + st.units + ' vs ' + units);
+  assert(/Free|무료/i.test(st.toast), 'free-bonus toast: ' + st.toast);
+  assert(st.adsDown && !st.adActive && st.blocker, 'ads marked unavailable, UI unblocked');
+  // no dead ad button is ever shown again in this session
+  await clearWave(page);
+  await page.waitForTimeout(700);
+  assert(await page.locator('#adJoker:not(.hidden)').count() === 0 && await page.locator('#adBoost:not(.hidden)').count() === 0, 'ad CTAs withdrawn');
   await ctx.close();
 });
 
@@ -698,6 +703,108 @@ await test('v1.1.1 mid-game fold/unfold + GPU cache loss during BOSS DOWN -> nex
   assertBoard(folded, 'folded mid-game');
   assert(info.L.W === 412 && info.L.H === 1000 - CG_BAR, `layout follows the iframe size (${info.L.W}x${info.L.H})`);
   assert(errors.length === 0, errors.join(' | '));
+  await ctx.close();
+});
+
+// ---------------------------------------------------------------- v1.2: density, readability, D1 hook, no dead ad CTAs
+await test('v1.2 opening density: wave 1 is 14 foes at a <=0.6s spawn gap and 4 of them walk in immediately', async () => {
+  const { page, ctx } = await open();
+  const plan = await G(page, () => ({ next: window.__cf.game.next.length, nextAff: window.__cf.game.nextAff }));
+  assert(plan.next === 14, 'wave 1 plans 14 foes, got ' + plan.next);
+  await page.waitForFunction(() => window.__cf.game.phase === 'spawn', null, { timeout: 8000 });
+  const st = await G(page, () => { const g = window.__cf.game; return { spawnInt: g.spawnInt, spawned: g.enemies.filter(e => e.alive && e.s > 0).length, queue: g.queue.length }; });
+  assert(st.spawnInt <= 0.6, 'spawn gap <= 0.6s: ' + st.spawnInt);
+  assert(st.spawned >= 4, 'the opening burst is already on the road: ' + JSON.stringify(st));
+  await page.screenshot({ path: `${SHOTS}/v12_first_wave_density.png` });
+  await ctx.close();
+});
+
+await test('v1.2 readable damage: chip damage folds into one running number and WEAK still prints once', async () => {
+  const { page, ctx } = await open();
+  const r = await G(page, () => {
+    const g = window.__cf.game; g.grid.fill(null); g.wave = 3; g.enemies.length = 0; g.events.length = 0;
+    const e = g.spawn('brick', null, 0, 2); e.hp = e.maxHp = 2000;
+    for (let i = 0; i < 40; i++) g.damage(e, 4, 'R', false);   // 160 chip damage over many ticks (6% of 2000 = 120)
+    g.flushDmg(e);
+    const chip = g.events.filter(x => x.t === 'dmg').length;
+    g.events.length = 0;
+    const w = g.spawn('blot', 'B', 0, 2); w.hp = w.maxHp = 4000;
+    g.damage(w, 30, 'O');                                     // weakness hit prints even when small
+    g.flushDmg(w);
+    const weak = g.events.filter(x => x.t === 'dmg').map(x => x);
+    g.events.length = 0;
+    return { chip, weak: weak.length, weakLabel: weak[0] && weak[0].label, weakFx: weak[0] && weak[0].fx };
+  });
+  assert(r.chip === 1, '40 small ticks produce a single merged number, got ' + r.chip);
+  assert(r.weak === 1 && r.weakLabel && r.weakFx === 1, 'weakness hit labelled once: ' + JSON.stringify(r));
+  await ctx.close();
+});
+
+await test('v1.2 right-hand intel: next boss, wave count and kill combo during play', async () => {
+  const { page, ctx } = await open();
+  await G(page, () => { window.__cf.S.tut = 0; window.__cf.game.wave = 2; window.__cf.game.phase = 'break'; window.__cf.game.phaseT = 0.01; });
+  await page.waitForFunction(() => window.__cf.game.phase !== 'break', null, { timeout: 8000 });
+  await page.waitForTimeout(500);
+  const a = await G(page, () => ({ txt: document.getElementById('intel').textContent, hidden: getComputedStyle(document.getElementById('intel')).display === 'none' }));
+  assert(!a.hidden && /Grey King/.test(a.txt) && /3/.test(a.txt), 'boss preview + waves until it: ' + a.txt);
+  await G(page, () => { const g = window.__cf.game; for (const e of g.enemies) if (e.alive) g.kill(e); });
+  await page.waitForTimeout(300);
+  const b = await G(page, () => ({ combo: window.__cf.S.combo, txt: document.getElementById('intel').textContent }));
+  assert(b.combo >= 1 && /Combo ×/.test(b.txt), 'combo shown: ' + JSON.stringify(b));
+  await page.screenshot({ path: `${SHOTS}/v12_intel_panel.png` });
+  await ctx.close();
+});
+
+await test('v1.2 skip button sits in the HUD, clear of the board; portrait HUD still fits', async () => {
+  const { page, ctx } = await open();
+  const d = await G(page, () => {
+    const sk = document.getElementById('btnSkipTut');
+    const r = sk.getBoundingClientRect(), hud = document.getElementById('hud').getBoundingClientRect();
+    const L = window.__cf.layoutInfo();
+    return { inHud: sk.parentElement.id === 'hud', top: r.top, bottom: r.bottom, hudBottom: hud.bottom, boardTop: L.by, W: innerWidth };
+  });
+  assert(d.inHud, 'skip lives in the HUD');
+  assert(d.bottom <= d.boardTop + 0.5, 'skip does not overlap the board: ' + JSON.stringify(d));
+  await ctx.close();
+  const p = await open({ viewport: { width: 360, height: 780 }, touch: true });
+  const fit = await p.page.evaluate(() => {
+    const kids = [...document.getElementById('hud').children].filter(e => !e.classList.contains('spacer') && getComputedStyle(e).display !== 'none');
+    return { right: Math.max(...kids.map(e => e.getBoundingClientRect().right)), W: innerWidth };
+  });
+  assert(fit.right <= fit.W + 0.5, 'HUD fits a small phone: ' + JSON.stringify(fit));
+  await p.ctx.close();
+});
+
+await test('v1.2 game over: daily challenge card (seed + reward) starts today\'s seeded run in one tap', async () => {
+  const { page, ctx } = await open({ query: '?nosdk=1&test=1&adfast=1' });
+  await G(page, () => { const g = window.__cf.game; window.__cf.S.tut = 0; g.grid.fill(null); g.coreHp = 1; g.phase = 'clear'; g.queue.length = 0; g.spawn('dart', null, 0, g.paths[0].len - 0.2); });
+  await page.waitForSelector('.dailycard', { timeout: 8000 });
+  const card = await page.locator('.dailycard').innerText();
+  assert(/Daily/.test(card) && /Seed/.test(card) && /40/.test(card), 'daily card shows seed + reward: ' + card.replace(/\n/g, ' | '));
+  await page.screenshot({ path: `${SHOTS}/v12_game_over_daily_card.png` });
+  await G(page, () => { window.__cf.S.lastMidgame = -1e9; window.__cf.S.lastRewarded = -1e9; });
+  await page.click('[data-a=daily]');
+  await page.waitForFunction(() => window.__cf.S.mode === 'play' && window.__cf.game.daily, null, { timeout: 10000 });
+  const info = await G(page, () => ({ daily: window.__cf.S.daily, map: window.__cf.game.map.id, info: window.__cf.dailyInfo() }));
+  assert(info.daily && info.map === info.info.map, 'daily run started: ' + JSON.stringify(info));
+  await ctx.close();
+});
+
+await test('v1.2 no-ads game over offers a free revive instead of a dead ad button', async () => {
+  const { page, ctx } = await open({ query: '?nosdk=1&test=1&adfail=1' });
+  await G(page, () => { window.__cf.S.tut = 0; });
+  await page.waitForFunction(() => window.__cf.game.wave === 1);
+  // the first rewarded offer fails (no fill) -> the session knows ads are down
+  await clearWave(page);
+  await page.waitForSelector('#adJoker:not(.hidden)', { timeout: 8000 });
+  await page.click('#adJoker');
+  await page.waitForFunction(() => window.__cf.S.adsDown, null, { timeout: 5000 });
+  await G(page, () => { const g = window.__cf.game; g.grid.fill(null); g.coreHp = 1; g.phase = 'clear'; g.queue.length = 0; g.spawn('dart', null, 0, g.paths[0].len - 0.2); });
+  await page.waitForSelector('[data-a=revfree]', { timeout: 15000 });
+  assert(await page.locator('[data-a=revad]').count() === 0 && await page.locator('[data-a=dbl]').count() === 0, 'no ad buttons on the sheet');
+  await page.screenshot({ path: `${SHOTS}/v12_game_over_no_ads.png` });
+  await page.click('[data-a=revfree]');
+  await page.waitForFunction(() => window.__cf.S.mode === 'play' && window.__cf.game.revived, null, { timeout: 8000 });
   await ctx.close();
 });
 
