@@ -33,7 +33,7 @@ const srv = await serve('dist', PORT);
 const browser = await chromium.launch();
 
 async function open({ query = '?nosdk=1&test=1', viewport = { width: 1216, height: 684 }, touch = false, realSdk = false, fresh = true, ctx: existing } = {}) {
-  const ctx = existing || await browser.newContext({ viewport, hasTouch: touch, isMobile: touch, deviceScaleFactor: 1 });
+  const ctx = existing || await browser.newContext({ locale: 'en-US', viewport, hasTouch: touch, isMobile: touch, deviceScaleFactor: 1 });
   await ctx.route('https://sdk.crazygames.com/**', r => (realSdk && SDK_JS) ? r.fulfill({ status: 200, contentType: 'text/javascript', body: SDK_JS }) : r.abort());
   await ctx.route(/crazygames\.com\/(?!crazygames-sdk)/, r => r.abort()); // SDK telemetry etc.
   const page = await ctx.newPage();
@@ -263,7 +263,7 @@ await test('game over -> shards saved -> revive (rewarded) -> game over again ->
 });
 
 await test('meta upgrades: buy with shards, persists across reload, applies to the next run', async () => {
-  const ctx = await browser.newContext({ viewport: { width: 1216, height: 684 } });
+  const ctx = await browser.newContext({ locale: 'en-US', viewport: { width: 1216, height: 684 } });
   const { page } = await open({ ctx });
   await G(page, () => { window.__cf.save.shards = 500; });
   await page.click('#btnPause');
@@ -349,7 +349,7 @@ await test('mobile landscape 800x450 and tablet 1080x607 layouts', async () => {
 });
 
 await test('desktop iframe sizes (907x510 inside an iframe, 1920x1080)', async () => {
-  const ctx = await browser.newContext({ viewport: { width: 1000, height: 600 } });
+  const ctx = await browser.newContext({ locale: 'en-US', viewport: { width: 1000, height: 600 } });
   await ctx.route('https://sdk.crazygames.com/**', r => r.abort());
   const page = await ctx.newPage();
   const errs = [];
@@ -448,7 +448,7 @@ await test('bosses: King summons at 60%, Shifter changes color at 75%, Bulwark r
 });
 
 await test('maps: Crossing/Twin Gates lock behind progress, have path-blocked cells and Prism tiles; unlock via best wave', async () => {
-  const ctx = await browser.newContext({ viewport: { width: 1216, height: 684 } });
+  const ctx = await browser.newContext({ locale: 'en-US', viewport: { width: 1216, height: 684 } });
   const { page } = await open({ ctx });
   await G(page, () => window.__cf.showMaps());
   await page.waitForSelector('[data-map=cross]');
@@ -481,7 +481,7 @@ await test('maps: Crossing/Twin Gates lock behind progress, have path-blocked ce
 });
 
 await test('daily challenge: same seed/modifiers per day, deterministic waves, best + reward + streak saved', async () => {
-  const ctx = await browser.newContext({ viewport: { width: 1216, height: 684 } });
+  const ctx = await browser.newContext({ locale: 'en-US', viewport: { width: 1216, height: 684 } });
   const { page } = await open({ ctx });
   const a = await G(page, () => { window.__cf.newRun({ daily: true }); const g = window.__cf.game; g.planWave(7); return { info: window.__cf.dailyInfo(), map: g.map.id, mods: g.mods.join(), w7: g.next.map(x => x.kind + x.aff).join(), daily: g.daily }; });
   const b = await G(page, () => { window.__cf.newRun({ daily: true }); const g = window.__cf.game; g.planWave(7); return { w7: g.next.map(x => x.kind + x.aff).join() }; });
@@ -501,11 +501,11 @@ await test('daily challenge: same seed/modifiers per day, deterministic waves, b
 });
 
 await test('save migration: a v1.0 save keeps shards/upgrades/best and gains maps + missions', async () => {
-  const ctx = await browser.newContext({ viewport: { width: 1216, height: 684 } });
+  const ctx = await browser.newContext({ locale: 'en-US', viewport: { width: 1216, height: 684 } });
   await ctx.addInitScript(() => { if (!sessionStorage.getItem('seeded')) { sessionStorage.setItem('seeded', '1'); localStorage.setItem('chromaFrontier.save.v1', JSON.stringify({ v: 1, shards: 321, upg: { atk: 3, gold: 1 }, settings: { music: false, sfx: true, lang: '' }, tutorialDone: true, best: 14, runs: 9, totalShards: 600 })); } });
   const { page } = await open({ ctx, fresh: false });
   const s = await G(page, () => ({ save: window.__cf.save, meta: window.__cf.game.meta, tut: window.__cf.S.tut }));
-  assert(s.save.v === 2 && s.save.shards === 321 && s.save.upg.atk === 3 && s.save.best === 14 && s.save.maps.ring.best === 14 && s.save.settings.music === false, JSON.stringify(s.save));
+  assert(s.save.v === 3 && s.save.shards === 321 && s.save.upg.atk === 3 && s.save.best === 14 && s.save.maps.ring.best === 14 && s.save.settings.music === false, JSON.stringify(s.save));
   assert(Array.isArray(s.save.missions) && s.meta.atk === 3 && s.tut === 0, 'migrated + applied');
   // Crossing is unlocked by the migrated best (14 >= 10)
   await G(page, () => window.__cf.showMaps());
@@ -559,7 +559,7 @@ await test('mobile portrait 390x844: crested wave preview, skill cards and game-
 // A CrazyGames-like host: a 75px "Exit" bar on top and the game in an iframe below it.
 const CG_BAR = 75;
 async function openInFrame({ width, height, dpr, initialH }) {
-  const ctx = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: dpr, isMobile: true, hasTouch: true });
+  const ctx = await browser.newContext({ locale: 'en-US', viewport: { width, height }, deviceScaleFactor: dpr, isMobile: true, hasTouch: true });
   await ctx.route('https://sdk.crazygames.com/**', r => r.abort());
   await ctx.route('http://localhost:4321/cg-host.html', r => r.fulfill({ status: 200, contentType: 'text/html', body:
     `<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"></head><body style="margin:0;background:#fff;overflow:hidden">
@@ -805,6 +805,243 @@ await test('v1.2 no-ads game over offers a free revive instead of a dead ad butt
   await page.screenshot({ path: `${SHOTS}/v12_game_over_no_ads.png` });
   await page.click('[data-a=revfree]');
   await page.waitForFunction(() => window.__cf.S.mode === 'play' && window.__cf.game.revived, null, { timeout: 8000 });
+  await ctx.close();
+});
+
+// ---------------------------------------------------------------- v1.3 Iron Grid checks
+await test('v1.3 market: 3 slots, buying places the unit and charges gold, free reroll then gold reroll (15 + 3*wave)', async () => {
+  const { page, errors, ctx } = await open();
+  await G(page, () => { const cf = window.__cf; cf.S.tut = 0; cf.game.gold = 2000; });
+  await page.waitForSelector('#market .mslot');
+  assert(await page.locator('#market .mslot').count() === 3, '3 market slots');
+  const b = await G(page, () => { const g = window.__cf.game; return { n: g.grid.filter(Boolean).length, gold: g.gold, cost: g.marketCost(g.market[0]), col: g.market[0].col, tier: g.market[0].tier, sc: g.summonCost() }; });
+  await page.locator('#market .mslot[data-m="0"]').click();
+  const a = await G(page, () => { const g = window.__cf.game; return { n: g.grid.filter(Boolean).length, gold: g.gold, slot: g.market[0], sc: g.summonCost(), placed: g.grid.some(u => u && u.col === g.grid.find(Boolean).col) }; });
+  assert(a.n === b.n + 1 && a.gold <= b.gold - b.cost + 50 && a.slot === null, 'bought: ' + JSON.stringify({ b, a }));
+  assert(a.sc > b.sc, 'a market buy raises the summon price like a quick summon');
+  await page.waitForSelector('#market .mslot.sold', { timeout: 2000 });
+  // free reroll (1 per wave), then a gold reroll at 15 + 3 * wave
+  await page.locator('#market [data-r=free]').click();
+  const r1 = await G(page, () => { const g = window.__cf.game; return { left: g.freeRerollsLeft(), full: g.market.every(Boolean), gold: g.gold, cost: g.marketRerollCost(), wave: g.wave }; });
+  assert(r1.left === 0 && r1.full && r1.cost === 15 + 3 * r1.wave, 'free reroll used ' + JSON.stringify(r1));
+  await page.waitForSelector('#market [data-r=gold]');
+  await page.locator('#market [data-r=gold]').click();
+  const g2 = await G(page, () => window.__cf.game.gold);
+  assert(g2 <= r1.gold - r1.cost + 50, 'gold reroll charged');
+  // the market refreshes and the free reroll comes back at every wave clear
+  await clearWave(page);
+  await page.waitForFunction(() => window.__cf.game.phase === 'break' && window.__cf.game.freeRerollsLeft() === 1, null, { timeout: 15000 });
+  await page.screenshot({ path: `${SHOTS}/v13_market.png` });
+  assert(errors.length === 0, errors.join(' | '));
+  await ctx.close();
+});
+
+await test('v1.3 conduits: AMP +20% attack speed, REL copies Blue slow onto Red (35%), MNT pays wave-end gold', async () => {
+  const { page, ctx } = await open();
+  const r = await G(page, () => {
+    const g = window.__cf.game; window.__cf.S.tut = 0; g.grid.fill(null);
+    g.place(11, 'R', 1); const iv0 = g.unitInterval(g.grid[11], 11);
+    g.place(12, 'A', 1); const iv1 = g.unitInterval(g.grid[11], 11);
+    g.place(16, 'B', 1); g.place(17, 'L', 1); g.place(18, 'R', 1);
+    const rel18 = g.relay[18], rel16 = g.relay[16];
+    const e = g.spawn('blot', null, 0, 16.85); e.hp = e.maxHp = 1e6;
+    const fired = g.fire(g.grid[18], 18);
+    const slow = e.slowT;
+    g.place(3, 'M', 1); g.place(2, 'Y', 3); g.place(8, 'Y', 3);
+    g.events.length = 0; g.enemies = []; g.queue = []; g.phase = 'clear';
+    g.waveCleared();
+    const mint = g.events.filter(x => x.t === 'mint');
+    return { iv0, iv1, haste: g.hasteAura[11], rel18, rel16, fired, slow, mint, beams: g.conduits.length, adj: g.mintAdj[3] };
+  });
+  assert(Math.abs(r.iv0 / r.iv1 - 1.2) < 1e-6 && Math.abs(r.haste - 0.2) < 1e-9, 'AMP: interval / 1.2 ' + JSON.stringify(r));
+  assert(r.rel18 && r.rel18.some(x => x.el === 'slow' && Math.abs(x.p - 0.35) < 1e-9), 'REL gives Red the Blue slow');
+  assert(r.rel16 && r.rel16.some(x => x.el === 'splash'), 'REL gives Blue the Red splash');
+  assert(r.fired && r.slow > 0, 'relayed slow applied by a Red shot');
+  assert(r.adj === 2 && r.mint.length === 1 && r.mint[0].v === Math.round(12 * 1.3), 'MNT: 12 gold +15% per adjacent ★3 ' + JSON.stringify(r.mint));
+  assert(r.beams >= 5, 'conduit beams cached for the renderer');
+  await page.waitForTimeout(600);
+  await page.screenshot({ path: `${SHOTS}/v13_conduits.png` });
+  await ctx.close();
+});
+
+await test('v1.3 REL safety: adjacent relays never feed each other; conduits recompute only on board changes; frames stay smooth', async () => {
+  const { page, errors, ctx } = await open();
+  const r = await G(page, () => {
+    const g = window.__cf.game; window.__cf.S.tut = 0; g.grid.fill(null);
+    for (const [i, c] of [[6, 'L'], [7, 'L'], [8, 'L'], [11, 'R'], [12, 'B'], [13, 'Y'], [1, 'G'], [2, 'O'], [3, 'P']]) g.place(i, c, 2);
+    const relays = g.relay.map(x => x ? x.length : 0);
+    const n0 = g.conduitRecalcs;
+    for (let k = 0; k < 120; k++) g.update(1 / 60);
+    const n1 = g.conduitRecalcs;
+    const t0 = performance.now();
+    for (let k = 0; k < 600; k++) g.recomputeConduits();
+    return { relays, n0, n1, ms: performance.now() - t0, max: Math.max(...relays), rel6: g.relay[6] };
+  });
+  assert(r.n1 === r.n0, 'no per-frame recompute (' + r.n0 + ' -> ' + r.n1 + ')');
+  assert(r.max <= 5 && r.rel6 === null, 'relays hold at most the 5 other elements, modules get none ' + JSON.stringify(r.relays));
+  assert(r.ms < 400, '600 recomputes in ' + r.ms.toFixed(1) + ' ms');
+  await page.waitForTimeout(2500);
+  assert(errors.length === 0, errors.join(' | '));
+  await ctx.close();
+});
+
+await test('v1.3 locked prism tiles: summons skip them, tap opens the unlock sheet, gold unlock (80 -> 160) gives +15% damage', async () => {
+  const { page, errors, ctx } = await open();
+  const st = await G(page, () => { const g = window.__cf.game; window.__cf.S.tut = 0; return { locked: g.locked.map((x, i) => x ? i : -1).filter(i => i >= 0), cost: g.unlockCost() }; });
+  assert(st.locked.join() === '0,4,20,24' && st.cost === 80, 'Prism Ring locks its 4 corners ' + JSON.stringify(st));
+  const sm = await G(page, () => { const g = window.__cf.game; g.gold = 99999; for (let i = 0; i < 30; i++) g.summon(); return g.grid.filter((u, i) => u && g.locked[i]).length + '|' + g.grid.filter(Boolean).length; });
+  assert(sm.startsWith('0|') && sm.endsWith('|21'), 'no summon on a locked tile, board fills the 21 open cells: ' + sm);
+  assert(await G(page, () => { const g = window.__cf.game; return g.drop(5, 0); }) === 'none', 'cannot drag onto a locked tile');
+  await G(page, () => { const g = window.__cf.game; g.grid[0] = null; g.gold = 500; });
+  const [x, y] = await G(page, () => window.__cf.cellScreen(0));
+  await page.mouse.click(x, y);
+  await page.waitForSelector('[data-a=ugold]', { timeout: 3000 });
+  const md = await G(page, () => ({ mode: window.__cf.S.mode, playing: window.__cf.sdk.isPlaying }));
+  assert(md.mode === 'shop' && !md.playing, 'sheet pauses the game ' + JSON.stringify(md));
+  const eq = await page.locator('.btnrow.eq .btn').evaluateAll(bs => bs.map(b => Math.round(b.getBoundingClientRect().height)));
+  assert(new Set(eq).size === 1, 'unlock / close buttons share one size ' + eq);
+  await page.screenshot({ path: `${SHOTS}/v13_unlock_sheet.png` });
+  await page.click('[data-a=ugold]');
+  const u = await G(page, () => { const g = window.__cf.game; g.grid[0] = null; g.grid[1] = null; g.place(0, 'R', 2); g.place(1, 'R', 2); return { locked: g.locked[0], bonus: g.bonusTile[0], gold: g.gold, next: g.unlockCost(), ratio: g.unitDmg(g.grid[0], 0) / g.unitDmg(g.grid[1], 1), mode: window.__cf.S.mode }; });
+  assert(!u.locked && u.bonus && u.gold === 420 && u.next === 160 && Math.abs(u.ratio - 1.15) < 1e-9 && u.mode === 'play', JSON.stringify(u));
+  assert(errors.length === 0, errors.join(' | '));
+  await ctx.close();
+});
+
+await test('v1.3 rewarded tile unlock: between waves only, at most 2 per run, Ad label on the button', async () => {
+  const { page, ctx } = await open({ query: '?nosdk=1&test=1&adfast=1' });
+  await G(page, () => { window.__cf.S.tut = 0; });
+  await page.waitForFunction(() => window.__cf.game.wave === 1 && window.__cf.game.phase !== 'break');
+  // during combat: no rewarded offer, a note instead
+  await G(page, () => window.__cf.openUnlock(4));
+  await page.waitForSelector('[data-a=ugold]');
+  assert(await page.locator('[data-a=uad]').count() === 0, 'no rewarded unlock during combat');
+  await page.click('[data-a=uclose]');
+  await clearWave(page);
+  await page.waitForFunction(() => window.__cf.game.phase === 'break');
+  await G(page, () => { window.__cf.game.phaseT = 999; });
+  for (const cell of [4, 20]) {
+    await G(page, c => window.__cf.openUnlock(c), cell);
+    await page.waitForSelector('[data-a=uad]');
+    const lbl = await page.locator('[data-a=uad]').evaluate(b => getComputedStyle(b, '::after').content + '|' + !!b.querySelector('.ic-ad'));
+    assert(/Ad/.test(lbl) && lbl.endsWith('true'), 'video icon + Ad label: ' + lbl);
+    await page.click('[data-a=uad]');
+    await page.waitForFunction(c => !window.__cf.game.locked[c] && window.__cf.S.mode === 'play', cell, { timeout: 8000 });
+  }
+  await G(page, () => window.__cf.openUnlock(24));
+  await page.waitForSelector('[data-a=ugold]');
+  const st = await G(page, () => ({ ad: window.__cf.game.adUnlocks, btn: document.querySelectorAll('[data-a=uad]').length, calls: window.__cf.sdk.calls.filter(c => c === 'requestAd:rewarded').length }));
+  assert(st.ad === 2 && st.btn === 0 && st.calls === 2, 'two rewarded unlocks, then gold only ' + JSON.stringify(st));
+  await ctx.close();
+});
+
+await test('v1.3 Basic Launch (adsDown): market reroll + tile unlock + supply drop fall back, no dead ad buttons', async () => {
+  const { page, ctx } = await open({ query: '?nosdk=1&test=1&adfail=1' });
+  await G(page, () => { window.__cf.S.tut = 0; });
+  await page.waitForFunction(() => window.__cf.game.wave === 1);
+  await clearWave(page);
+  await page.waitForFunction(() => window.__cf.game.phase === 'break');
+  await G(page, () => { window.__cf.game.phaseT = 999; window.__cf.game.rerollMarket('free'); });
+  await page.waitForSelector('#market [data-r=ad]', { timeout: 4000 });
+  const before = await G(page, () => JSON.stringify(window.__cf.game.market));
+  await page.click('#market [data-r=ad]');
+  await page.waitForFunction(() => window.__cf.S.adsDown, null, { timeout: 5000 });
+  const after = await G(page, () => JSON.stringify(window.__cf.game.market));
+  assert(before !== after, 'no-fill: the reroll is still granted');
+  await page.waitForTimeout(300);
+  assert(await page.locator('#market [data-r=ad]').count() === 0, 'market ad reroll withdrawn');
+  assert(await page.locator('#adJoker:not(.hidden)').count() === 0 && await page.locator('#adBoost:not(.hidden)').count() === 0, 'break-bar ad offers withdrawn');
+  await G(page, () => window.__cf.openUnlock(0));
+  await page.waitForSelector('[data-a=ugold]');
+  assert(await page.locator('[data-a=uad]').count() === 0, 'unlock sheet: gold + close only');
+  await page.click('[data-a=uclose]');
+  // gold reroll still works
+  await G(page, () => { window.__cf.game.gold = 500; });
+  await page.waitForSelector('#market [data-r=gold]:not([disabled])');
+  await page.click('#market [data-r=gold]');
+  assert(await G(page, () => window.__cf.game.gold) < 500, 'gold reroll');
+  await ctx.close();
+});
+
+await test('v1.3 save v2 -> v3: shards, upgrades, missions, maps and daily streak kept; blueprints + AUTO-WAVE added', async () => {
+  const ctx = await browser.newContext({ locale: 'en-US', viewport: { width: 1216, height: 684 } });
+  const v2 = { v: 2, shards: 777, upg: { atk: 4, overdrive: 1 }, settings: { music: true, sfx: false, lang: 'ko' }, tutorialDone: true, best: 23, runs: 31, totalShards: 2400,
+    maps: { ring: { best: 23 }, cross: { best: 14 } }, lastMap: 'cross', missions: ['m_fuse1', 'm_wave5', 'm_boss1'], daily: { date: '2026-12-01', best: 9, claimed: true, streak: 6, last: '2026-12-01' }, hints: { aff: true } };
+  await ctx.addInitScript(s => { if (!sessionStorage.getItem('seeded')) { sessionStorage.setItem('seeded', '1'); localStorage.setItem('chromaFrontier.save.v1', s); } }, JSON.stringify(v2));
+  const { page } = await open({ ctx, fresh: false });
+  const s = await G(page, () => ({ save: window.__cf.save, meta: window.__cf.game.meta, map: window.__cf.game.map.id }));
+  const sv = s.save;
+  assert(sv.v === 3 && sv.shards === 777 && sv.upg.atk === 4 && sv.upg.overdrive === 1 && sv.best === 23 && sv.runs === 31 && sv.totalShards === 2400, 'core fields ' + JSON.stringify(sv));
+  assert(sv.maps.cross.best === 14 && sv.lastMap === 'cross' && s.map === 'cross' && sv.missions.length === 3 && sv.daily.streak === 6 && sv.daily.claimed && sv.hints.aff, 'progress kept');
+  assert(sv.settings.sfx === false && sv.settings.lang === 'ko' && sv.settings.autoWave === true, 'settings kept + AUTO-WAVE default on');
+  assert(Object.keys(sv.blueprints).length === 11 && Object.values(sv.blueprints).every(b => b.lv === 1 && b.cards === 0), 'blueprints initialised');
+  assert(s.meta.atk === 4 && s.meta.bp_R === 1, 'meta + blueprint levels reach the run');
+  const raw = await G(page, () => JSON.parse(localStorage.getItem('chromaFrontier.save.v1')));
+  await page.reload(); await page.waitForFunction(() => window.__cf && window.__cf.game);
+  assert(await G(page, () => window.__cf.save.v) === 3 && raw.shards === 777, 'v3 written and re-read');
+  await ctx.close();
+});
+
+await test('v1.3 AUTO-WAVE: waves 1-2 flow on their own; OFF holds the break before wave 3+ until FIGHT WAVE', async () => {
+  const { page, errors, ctx } = await open();
+  await G(page, () => { window.__cf.S.tut = 0; });
+  await page.waitForFunction(() => window.__cf.game.wave === 1);
+  await clearWave(page);
+  await page.waitForFunction(() => window.__cf.game.wave === 2, null, { timeout: 10000 });
+  await page.waitForSelector('#btnAuto:not(.hidden)');
+  assert(await page.locator('#btnAuto.off').count() === 0, 'AUTO-WAVE on by default');
+  await page.click('#btnAuto');
+  const off = await G(page, () => ({ g: window.__cf.game.autoWave, s: window.__cf.save.settings.autoWave }));
+  assert(!off.g && !off.s, 'toggled off + saved');
+  await clearWave(page);
+  await page.waitForFunction(() => window.__cf.game.phase === 'break' && window.__cf.game.prepPaused, null, { timeout: 10000 });
+  await page.waitForTimeout(4000);
+  const held = await G(page, () => ({ w: window.__cf.game.wave, p: window.__cf.game.phase, fight: document.getElementById('btnNext').classList.contains('fight'), off: document.getElementById('btnAuto').classList.contains('off') }));
+  assert(held.w === 2 && held.p === 'break' && held.fight && held.off, 'prep phase holds with a FIGHT WAVE button ' + JSON.stringify(held));
+  await page.screenshot({ path: `${SHOTS}/v13_prep_phase.png` });
+  await page.click('#btnNext');
+  await page.waitForFunction(() => window.__cf.game.wave === 3 && window.__cf.game.phase !== 'break', null, { timeout: 5000 });
+  // ON again: the next break counts down by itself
+  await page.click('#btnAuto');
+  await clearWave(page);
+  await page.waitForFunction(() => window.__cf.game.wave === 4, null, { timeout: 15000 });
+  assert(errors.length === 0, errors.join(' | '));
+  await ctx.close();
+});
+
+await test('v1.3 Lucky Merge (seeded) + blueprints: chest cards, level-up with shards, +6% in the next run, x2 claim at game over', async () => {
+  const { page, errors, ctx } = await open({ query: '?nosdk=1&test=1&adfast=1' });
+  const lk = await G(page, () => {
+    const Game = window.__cf.game.constructor;
+    const mul = a => () => { a |= 0; a = a + 0x6D2B79F5 | 0; let x = Math.imul(a ^ a >>> 15, 1 | a); x = x + Math.imul(x ^ x >>> 7, 61 | x) ^ x; return ((x ^ x >>> 14) >>> 0) / 4294967296; };
+    const run = seed => { const g = new Game({ luckyMerge: 5 }, mul(seed)); let n = 0; for (let k = 0; k < 400; k++) { g.grid.fill(null); g.place(5, 'R', 1); g.place(6, 'R', 1); g.drop(5, 6); if (g.grid[6].tier === 3) n++; } return n; };
+    const none = (() => { const g = new Game({}, mul(9)); g.grid.fill(null); g.place(5, 'R', 1); g.place(6, 'R', 1); g.drop(5, 6); return g.grid[6].tier; })();
+    return { a: run(42), b: run(42), none };
+  });
+  assert(lk.a === lk.b && lk.a > 30 && lk.a < 95 && lk.none === 2, 'lucky ~15% and deterministic per seed ' + JSON.stringify(lk));
+  // blueprints: earn, level up, carried into the next run
+  await G(page, () => { const cf = window.__cf; cf.S.tut = 0; cf.save.shards = 1000; cf.save.blueprints.R.cards = 5; });
+  await G(page, () => window.__cf.showBlueprints());
+  await page.waitForSelector('[data-bp=R]:not([disabled])');
+  await page.screenshot({ path: `${SHOTS}/v13_blueprints.png` });
+  await page.click('[data-bp=R]');
+  const bp = await G(page, () => ({ b: window.__cf.save.blueprints.R, shards: window.__cf.save.shards }));
+  assert(bp.b.lv === 2 && bp.b.cards === 3 && bp.shards === 985, 'level up costs 2 cards + 15 shards ' + JSON.stringify(bp));
+  await page.click('[data-a=back]');
+  const nx = await G(page, () => { window.__cf.newRun({ map: 'ring' }); const g = window.__cf.game; return { lv: g.bpLv('R'), mul: g.bpMul('R'), b: g.bpMul('B') }; });
+  assert(nx.lv === 2 && Math.abs(nx.mul - 1.06) < 1e-9 && nx.b === 1, 'next run uses blueprint Lv.2 ' + JSON.stringify(nx));
+  // run cards + x2 claim on the game-over sheet
+  await G(page, () => { const cf = window.__cf; cf.S.tut = 0; cf.grantBlueprints(4); const g = cf.game; g.grid.fill(null); g.coreHp = 1; g.speed = 2; });
+  await page.waitForSelector('[data-a=dbl]', { timeout: 30000 });
+  const sz = await page.locator('.btnrow.eq .btn').evaluateAll(bs => bs.map(b => { const r = b.getBoundingClientRect(); return Math.round(r.height) + 'x' + getComputedStyle(b).fontSize; }));
+  assert(sz.length === 2 && sz[0] === sz[1], 'x2 and Claim 1x share size/font ' + sz);
+  const c0 = await G(page, () => ({ cards: Object.values(window.__cf.save.blueprints).reduce((a, b) => a + b.cards, 0), run: Object.values(window.__cf.S.runBp).reduce((a, b) => a + b, 0) }));
+  assert(c0.run >= 4, 'run blueprints tracked');
+  await page.click('[data-a=dbl]');
+  await page.waitForFunction(() => window.__cf.S.doubled, null, { timeout: 8000 });
+  const c1 = await G(page, () => Object.values(window.__cf.save.blueprints).reduce((a, b) => a + b.cards, 0));
+  assert(c1 === c0.cards + c0.run, 'run blueprints doubled ' + JSON.stringify(c0) + ' -> ' + c1);
+  assert(errors.length === 0, errors.join(' | '));
   await ctx.close();
 });
 

@@ -5,17 +5,18 @@ import { loadAssets, unitIconURL, IMG, UNIT_W, UNIT_H } from './assets';
 import { save, loadSave, writeSave } from './save';
 import { t, tf, setLang, getLang, Lang } from './i18n';
 import { Game, Ev, WORLD_W, WORLD_H, RunOpts, COLS, ROWS, cellCenter, buildPath } from './sim';
-import { Renderer, ViewState } from './render';
+import { Renderer, ViewState, supportIconURL } from './render';
 import {
   Col, SPRITE, CARDS, UPGRADES, upgCost, HEX, MAPS, mapById, MapDef, MISSIONS, MissionDef, STAR_WAVES,
   DAILY_MODS, DailyMod, AFFS, Aff, COMPLEMENT, EnemyKind, TAG_COLOR,
+  isSupport, isAttacker, BLUEPRINTS, BP_CARDS, BP_MAX, BP_STEP, bpShardCost, AD_UNLOCKS_PER_RUN,
 } from './data';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const qs = new URLSearchParams(location.search);
 const TEST = qs.has('test');
 
-type Mode = 'play' | 'pause' | 'skill' | 'over' | 'menu';
+type Mode = 'play' | 'pause' | 'skill' | 'over' | 'menu' | 'shop';
 const S = {
   mode: 'play' as Mode,
   adActive: false,
@@ -42,6 +43,12 @@ const S = {
   prevBest: 0,
   dailyRewardThisRun: false,
   runRecorded: false,
+  // v1.3 Iron Grid
+  supplyReadyWave: 0,  // the rewarded Supply Drop returns every 3 waves
+  mktAdWave: -1,       // wave in which the rewarded market reroll was used (one per break)
+  runBp: {} as Record<string, number>, // blueprint cards earned this run (the x2 claim doubles them)
+  prepHinted: false,
+  marketDown: false,
 };
 const DAILY_REWARD = 40;
 let game: Game;
@@ -77,7 +84,11 @@ async function boot() {
   if (TEST) exposeTestHooks();
 }
 
-function metaLevels() { return { ...save.upg }; }
+function metaLevels() {
+  const m: Record<string, number> = { ...save.upg };
+  for (const c of BLUEPRINTS) m['bp_' + c] = save.blueprints[c]?.lv || 1;
+  return m;
+}
 
 function newRun(first = false, run: { map?: string; daily?: boolean } = { map: S.runMap }) {
   let opts: RunOpts;
@@ -94,10 +105,12 @@ function newRun(first = false, run: { map?: string; daily?: boolean } = { map: S
   S.mode = 'play'; S.speedIdx = 0; S.boostLeft = 0; S.rerollAdUsed = false; S.takeAllUsed = false;
   S.doubled = false; S.shardsAwarded = 0; S.lastEarned = 0; S.adJokerReadyAt = 0;
   S.runMissions = []; S.dailyRewardThisRun = false; S.runRecorded = false; unlockedBefore = [];
+  S.supplyReadyWave = 0; S.mktAdWave = -1; S.runBp = {}; S.prepHinted = false;
+  game.autoWave = save.settings.autoWave !== false;
   S.prevBest = run.daily ? (save.daily.date === dateKey() ? save.daily.best : 0) : (save.maps[game.map.id]?.best || 0);
   vs.selected = -1; vs.drag = null;
   R.parts = []; R.anims = []; R.lines = []; R.txts = []; R.decals = [];
-  R.labels = { weak: t('lbl_weak'), resist: t('lbl_resist'), shift: t('lbl_shift'), shield: t('lbl_shield'), summon: t('lbl_summon') };
+  R.labels = { weak: t('lbl_weak'), resist: t('lbl_resist'), shift: t('lbl_shift'), shield: t('lbl_shield'), summon: t('lbl_summon'), lucky: t('lucky') };
   S.tut = save.tutorialDone ? 0 : 1;
   // tutorial: the first two summons are Yellow then Red, so the first color fusion is seconds away
   if (S.tut) game.forced = ['Y', 'R'];
@@ -137,7 +150,7 @@ function layout() {
   const hud = $('hud');
   const hudH = Math.round(Math.max(40, Math.min(64, u * 3.2)));
   hud.style.height = hudH + 'px';
-  const rec = $('recipes'), ctl = $('controls');
+  const rec = $('recipes'), ctl = $('controls'), mkt = $('market'), auto = $('btnAuto');
   let cs: number, bx: number, by: number;
   if (land) {
     const leftW = Math.round(Math.min(W * 0.21, u * 13.5));
@@ -151,33 +164,44 @@ function layout() {
     Object.assign(rec.style, { left: pad + 'px', top: hudH + pad + 'px', width: leftW + 'px', height: (H - hudH - pad * 2) + 'px' });
     rec.style.setProperty('--ri', Math.floor(Math.min((H - hudH - pad * 2) / 12.2, (leftW - pad) / 5.6)) + 'px');
     Object.assign(ctl.style, { left: (W - rightW - pad) + 'px', top: hudH + pad + 'px', width: rightW + 'px', height: (H - hudH - pad * 2) + 'px' });
+    // v1.3: the market sits in the right-hand column above Summon; AUTO-WAVE tops the intel panel
+    if (mkt.parentElement !== ctl) ctl.insertBefore(mkt, $('btnSummon'));
+    mkt.removeAttribute('style');
+    if (auto.parentElement !== ctl) ctl.insertBefore(auto, ctl.firstChild);
   } else {
     const ctlH = Math.round(Math.min(H * 0.15, u * 7));
     let recH = Math.round(Math.min(H * 0.16, u * 8));
     const breakH = Math.round(u * 3.2);
+    // v1.3: 3-slot market row between the recipes and the break bar / controls
+    const mktH = Math.round(Math.min(H * 0.09, u * 3.8));
     const availW = W - pad * 2;
     // the portal and the core glow reach ~0.4 world units past the board edge: keep them on screen
     const csW = availW / (WORLD_W + 0.8);
     // tall phones (board limited by width): give part of the leftover height to bigger recipe icons
-    const slack0 = H - hudH - ctlH - recH - breakH - pad * 4 - csW * WORLD_H;
+    const slack0 = H - hudH - ctlH - recH - breakH - mktH - pad * 5 - csW * WORLD_H;
     if (slack0 > 0) recH += Math.round(Math.min(slack0 * 0.35, u * 3));
-    const availH = H - hudH - ctlH - recH - breakH - pad * 4;
+    const availH = H - hudH - ctlH - recH - breakH - mktH - pad * 5;
     cs = Math.min(csW, availH / WORLD_H);
     bx = (W - cs * WORLD_W) / 2;
     // tall phones: keep board + recipes together as one block (v1.1.0 floated the board alone in the
     // middle of a big empty band) and split the leftover height 40/60 above/below it
     const spare = Math.max(0, availH - cs * WORLD_H);
     by = hudH + pad + spare * 0.4;
-    const recTop = Math.round(Math.min(H - ctlH - recH - pad * 2 - breakH, by + cs * WORLD_H + pad));
+    const recTop = Math.round(Math.min(H - ctlH - recH - mktH - pad * 3 - breakH, by + cs * WORLD_H + pad));
     Object.assign(rec.style, { left: pad + 'px', top: recTop + 'px', width: (W - pad * 2) + 'px', height: recH + 'px' });
     rec.style.setProperty('--ri', Math.floor(Math.min((W - pad * 4) / 13.8, recH / 3.7)) + 'px');
     Object.assign(ctl.style, { left: pad + 'px', top: (H - ctlH - pad) + 'px', width: (W - pad * 2) + 'px', height: ctlH + 'px' });
+    if (mkt.parentElement !== $('app')) $('app').appendChild(mkt);
+    Object.assign(mkt.style, { position: 'absolute', left: pad + 'px', top: (H - ctlH - pad - breakH - pad - mktH) + 'px', width: (W - pad * 2) + 'px', height: mktH + 'px' });
+    if (auto.parentElement !== hud) hud.insertBefore(auto, hud.querySelector('.spacer'));
   }
   R.resize(W, H, { x: bx, y: by, cs });
 }
 
 // ------------------------------------------------------------------ static UI
-function icon(c: Col | 'J') { return unitIconURL(SPRITE[c], 96); }
+function icon(c: Col | 'J') { return isSupport(c) ? supportIconURL(c, 96) : unitIconURL(SPRITE[c], 96); }
+/** any unit's DOM icon: towers, support modules and the Prism Joker */
+function unitIcon(c: Col) { return c === 'J' ? JOKER_ICON : icon(c); }
 function jokerIcon(): string {
   const c = document.createElement('canvas'); c.width = c.height = 96;
   const g = c.getContext('2d')!;
@@ -210,10 +234,27 @@ function buildStaticUI() {
     updateHUD();
   };
   $('btnNext').onclick = () => { click(); game.skipBreak(); };
+  // v1.3 Supply Drop (was: free Joker): a tower at the board's average tier or a Joker, every 3 waves
   $('adJoker').onclick = () => {
     if (SDK.adblock) { toast(t('adblock')); return; }
-    rewardedOrFree(() => { const i = game.addJoker(); if (i < 0) toast('✕'); S.adJokerReadyAt = performance.now() + 120000; });
+    rewardedOrFree(() => { const i = game.supplyDrop(); if (i < 0) toast(t('noSpace')); S.supplyReadyWave = game.wave + 3; });
   };
+  $('btnAuto').onclick = () => {
+    click();
+    const on = !game.autoWave;
+    game.setAutoWave(on); save.settings.autoWave = on; writeSave(); updateHUD(true);
+  };
+  const mk = $('market');
+  mk.addEventListener('pointerdown', () => { S.marketDown = true; });
+  window.addEventListener('pointerup', () => { setTimeout(() => { S.marketDown = false; }, 0); });
+  mk.addEventListener('click', (e) => {
+    const b = (e.target as HTMLElement).closest('button') as HTMLButtonElement | null;
+    S.marketDown = false;
+    if (!b || b.disabled || S.mode !== 'play' || S.adActive) return;
+    AUDIO.unlock();
+    if (b.dataset.m !== undefined) buyMarket(Number(b.dataset.m));
+    else if (b.dataset.r) rerollMarket(b.dataset.r as 'free' | 'gold' | 'ad');
+  });
   $('adBoost').onclick = () => {
     if (SDK.adblock) { toast(t('adblock')); return; }
     rewardedOrFree(() => { S.boostLeft = 180; S.speedIdx = 2; applySpeed(); });
@@ -247,7 +288,7 @@ function renderButtons() {
   $('btnSpeed').title = t('speed') + ' (1/2)';
   $('btnSummon').title = t('summon') + ' (Space)';
   $('btnSkipTut').textContent = t('skip') + ' ✕';
-  $('adJoker').innerHTML = `<i class="ic ic-ad"></i><img src="${JOKER_ICON}" style="width:1.5em;height:1.5em" alt=""><span>${t('joker')}</span>`;
+  $('adJoker').innerHTML = `<i class="ic ic-ad"></i><img src="${JOKER_ICON}" style="width:1.5em;height:1.5em" alt=""><span>${t('supplyDrop')}</span>`;
   $('adBoost').innerHTML = `<i class="ic ic-ad"></i><i class="ic ic-speed"></i><span>${t('boost')}</span>`;
   $('resumeTxt').textContent = t('tapResume');
   $('adLoadingTxt').textContent = t('adLoading');
@@ -285,17 +326,68 @@ function updateHUD(force = false) {
   // break bar (between waves only: rewarded offers never show during active combat)
   const showBreak = S.mode === 'play' && game.phase === 'break' && game.wave >= 1 && !game.pendingSkill && !game.over;
   $('breakBar').classList.toggle('hidden', !showBreak);
+  $('controls').classList.toggle('brk', showBreak);
   if (showBreak) {
-    $('btnNext').innerHTML = `${t('nextWave')} ▶▶ <span class="sub">${Math.ceil(game.phaseT)}</span>`;
-    const now = performance.now();
+    $('btnNext').innerHTML = game.prepPaused
+      ? `⚔ ${t('fightWave')} ${game.wave + 1} ▶`
+      : `${t('nextWave')} ▶▶ <span class="sub">${Math.ceil(game.phaseT)}</span>`;
+    $('btnNext').classList.toggle('fight', game.prepPaused);
     const aj = $<HTMLButtonElement>('adJoker');
-    aj.classList.toggle('hidden', !adsShowable() || now < S.adJokerReadyAt || game.randomEmpty() < 0);
+    aj.classList.toggle('hidden', !adsShowable() || game.wave < S.supplyReadyWave || game.randomEmpty() < 0);
     aj.classList.toggle('blocked', SDK.adblock);
     const ab = $<HTMLButtonElement>('adBoost');
     ab.classList.toggle('hidden', !adsShowable() || S.boostLeft > 0 || !!save.upg.overdrive);
     ab.classList.toggle('blocked', SDK.adblock);
   }
+  // v1.3 AUTO-WAVE toggle (matters from wave 3) and the market
+  const auto = $('btnAuto');
+  auto.classList.toggle('hidden', game.wave < 2 || game.over);
+  auto.classList.toggle('off', !game.autoWave);
+  const al = `${t('autoWave')}: ${game.autoWave ? t('autoOn') : t('autoOff')}`;
+  if (auto.textContent !== al) auto.textContent = al;
+  renderMarket();
   updateIntel();
+}
+// ------------------------------------------------------------------ v1.3 tactical market
+function marketHTML(): string {
+  const playing = S.mode === 'play' && !S.adActive;
+  const slots = game.market.map((it, i) => {
+    if (!it) return `<button class="mslot sold" data-m="${i}" disabled><span class="ok">✓</span></button>`;
+    const cost = game.marketCost(it);
+    const ok = playing && game.canBuy(i);
+    return `<button class="mslot${it.rare ? ' rare' : ''}${isSupport(it.col) ? ' sup' : ''}" data-m="${i}" ${ok ? '' : 'disabled'} title="${t('n_' + it.col) === 'n_J' ? t('joker') : t('n_' + it.col)}"><img src="${unitIcon(it.col)}" alt=""><span class="st">${it.col === 'J' ? '◆' : '★'.repeat(it.tier)}</span><span class="mc"><i class="ic ic-coin"></i>${cost}</span></button>`;
+  }).join('');
+  const free = game.freeRerollsLeft();
+  const gc = game.marketRerollCost();
+  const roll = free > 0
+    ? `<button class="mroll free" data-r="free" ${playing ? '' : 'disabled'} title="${t('reroll')}"><i class="ic ic-reroll"></i><span>${t('rerollFree')}${free > 1 ? ' ×' + free : ''}</span></button>`
+    : `<button class="mroll" data-r="gold" ${playing && game.gold >= gc ? '' : 'disabled'} title="${t('reroll')}"><i class="ic ic-reroll"></i><span><i class="ic ic-coin"></i>${gc}</span></button>`;
+  // rewarded reroll: between waves only, once per break, never a dead button (adsShowable)
+  const adRoll = free === 0 && game.phase === 'break' && S.mktAdWave !== game.wave && adsShowable() && playing
+    ? `<button class="mroll ad${SDK.adblock ? ' blocked' : ''}" data-r="ad" title="${t('reroll')}"><i class="ic ic-ad"></i><i class="ic ic-reroll"></i></button>` : '';
+  return `<div class="mslots">${slots}</div><div class="mrolls">${roll}${adRoll}</div>`;
+}
+function renderMarket() {
+  const el = $('market');
+  if (S.marketDown) return; // never swap the buttons under a press
+  const html = marketHTML();
+  if (el.dataset.sig === html) return;
+  el.dataset.sig = html;
+  el.innerHTML = html;
+}
+function buyMarket(i: number) {
+  const idx = game.buyMarketSlot(i);
+  if (idx < 0) { AUDIO.play('invalid'); if (game.randomEmpty() < 0) toast(t('noSpace')); return; }
+  updateHUD();
+}
+function rerollMarket(mode: 'free' | 'gold' | 'ad') {
+  if (mode === 'ad') {
+    if (SDK.adblock) { toast(t('adblock')); return; }
+    rewardedOrFree(() => { S.mktAdWave = game.wave; game.rerollMarket('ad'); updateHUD(); });
+    return;
+  }
+  if (!game.rerollMarket(mode)) { AUDIO.play('invalid'); return; }
+  updateHUD();
 }
 function fmtTime(s: number) { s = Math.ceil(s); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; }
 function speeds() { return (S.boostLeft > 0 || save.upg.overdrive) ? [1, 1.5, 2] : [1, 1.5]; }
@@ -373,7 +465,12 @@ function bindInput() {
     if (idx >= 0 && game.grid[idx]) {
       down = { x: e.offsetX, y: e.offsetY, idx, id: e.pointerId, moved: false };
       cv.setPointerCapture(e.pointerId);
-    } else { vs.selected = -1; if (idx >= 0 && game.boost[idx]) showTextTip(idx, t('boostTile')); }
+    } else {
+      vs.selected = -1;
+      if (idx >= 0 && game.locked[idx]) openUnlock(idx);
+      else if (idx >= 0 && game.boost[idx]) showTextTip(idx, t('boostTile'));
+      else if (idx >= 0 && game.bonusTile[idx]) showTextTip(idx, t('tileBonus'));
+    }
   });
   cv.addEventListener('pointermove', (e) => {
     if (!down || e.pointerId !== down.id) return;
@@ -459,7 +556,20 @@ function showTip(idx: number) {
   const dps = u.col === 'J' ? '' : ` · ⚔${Math.round(game.unitDmg(u, idx))}`;
   const strong = (AFFS as Col[]).filter(a => COMPLEMENT[a as Aff] === u.col);
   const weakLine = strong.length ? `<div class="sub">${strong.map(a => `<img class="crest" src="${crestURL(a as Aff)}" alt="">`).join('')} ×2</div>` : '';
-  tip.innerHTML = `<img src="${img}" alt=""><div><div style="color:${u.col === 'J' || u.col === 'W' ? '#fff' : HEX[u.col]}">${'★'.repeat(u.tier)}${dps}</div><div>${t('t_' + u.col)}</div>${weakLine}${game.boost[idx] ? `<div class="sub">◆ ${t('boostTile')}</div>` : ''}</div>`;
+  // v1.3 synergy lines: what a module gives / what a tower receives through its conduits
+  let syn = '';
+  if (isSupport(u.col)) {
+    const p = game.supportPower(u.col, u.tier);
+    const v = u.col === 'M' ? Math.round(p * (1 + 0.15 * game.mintAdj[idx])) : Math.round(p * 100);
+    syn = `<div class="sub syn">${tf('syn_' + u.col, { v })}</div>`;
+  } else if (isAttacker(u.col)) {
+    const amp = game.conduits.filter(c => c.b === idx && c.col === 'A').map(c => game.grid[c.a]!).reduce((m, s2) => Math.max(m, game.supportPower('A', s2.tier)), 0);
+    if (amp) syn += `<div class="sub syn">⚡ ${tf('syn_amp', { v: Math.round(amp * 100) })}</div>`;
+    const rl = game.relay[idx];
+    if (rl && rl.length) syn += `<div class="sub syn">⇄ ${t('syn_rel')}: ${rl.map(r => `${t('el_' + r.el)} ${Math.round(r.p * 100)}%`).join(' · ')}</div>`;
+  }
+  const dps2 = isSupport(u.col) ? '' : dps;
+  tip.innerHTML = `<img src="${isSupport(u.col) ? unitIcon(u.col) : img}" alt=""><div><div style="color:${u.col === 'J' || u.col === 'W' ? '#fff' : HEX[u.col]}">${'★'.repeat(u.tier)}${dps2}</div><div>${t('t_' + u.col)}</div>${weakLine}${syn}${game.boost[idx] ? `<div class="sub">◆ ${t('boostTile')}</div>` : ''}${game.bonusTile[idx] ? `<div class="sub">◆ ${t('tileBonus')}</div>` : ''}</div>`;
   placeTip(idx);
 }
 function showTextTip(idx: number, text: string) {
@@ -550,9 +660,10 @@ function showPause() {
     <button class="btn wide gold" data-a="resume"><i class="ic ic-play"></i>${t('resume')}</button>
     ${missionsHTML()}
     ${settingsHTML()}
-    <div class="btnrow"><button class="btn" data-a="upg"><i class="ic ic-up"></i>${t('upgrades')}</button><button class="btn" data-a="maps"><i class="ic ic-map"></i>${t('maps')}</button><button class="btn danger" data-a="restart"><i class="ic ic-reroll"></i>${t('restart')}</button></div>`,
+    <div class="btnrow"><button class="btn" data-a="upg"><i class="ic ic-up"></i>${t('upgrades')}</button><button class="btn" data-a="bp">📘 ${t('blueprints')}</button><button class="btn" data-a="maps"><i class="ic ic-map"></i>${t('maps')}</button><button class="btn danger" data-a="restart"><i class="ic ic-reroll"></i>${t('restart')}</button></div>`,
     (sh) => {
       bindSettings(sh, showPause);
+      sh.querySelector<HTMLElement>('[data-a=bp]')!.onclick = () => { click(); showBlueprints(showPause); };
       sh.querySelector<HTMLElement>('[data-a=maps]')!.onclick = () => { click(); showMaps(showPause, true); };
       sh.querySelector<HTMLElement>('[data-a=resume]')!.onclick = () => { click(); resumePlay(); };
       sh.querySelector<HTMLElement>('[data-a=upg]')!.onclick = () => { click(); showUpgrades(showPause); };
@@ -620,7 +731,7 @@ function cardHTML(id: string) {
   if (c.icon === 'gold') ic = `<div class="cicon"><i class="ic ic-coin big"></i></div>`;
   else if (c.icon === 'core') ic = `<div class="cicon"><i class="ic ic-core big"></i></div>`;
   else if (c.icon === 'all') ic = `<div class="cicon"><img src="${JOKER_ICON}" alt=""></div>`;
-  else ic = `<img src="${icon(c.icon as Col)}" alt="">`;
+  else ic = `<img src="${unitIcon(c.icon as Col)}" alt="">`;
   const rar = ['common', 'rare', 'epic'][c.rarity];
   return `<button class="card r${c.rarity}" data-c="${id}"><span class="ribbon">${t(rar)}</span>${ic}<div>${t('c_' + id)}</div><div class="tagline"><span class="tag" style="color:${TAG_COLOR[c.tag]}">${t('tag_' + c.tag)}</span><span class="lv">${t('level')} ${lv} → ${lv + 1}</span></div></button>`;
 }
@@ -742,7 +853,12 @@ function showGameOver() {
     : `<div class="btnrow">
       <button class="btn gold" data-a="revfree">${t('freeRevive')}<span class="sub">${t('reviveDesc')}</span></button>
       <button class="btn" data-a="revgem" ${save.shards < reviveCost() ? 'disabled' : ''}>${t('revive')} <i class="ic ic-gem"></i>${reviveCost()}</button></div>`;
-  const dblBtn = !S.doubled && adsShowable() ? `<button class="btn ad wide${SDK.adblock ? ' blocked' : ''}" data-a="dbl"><i class="ic ic-ad"></i>${t('double')} <i class="ic ic-gem"></i>+${game.shardsEarned()}</button>` : '';
+  // v1.3: x2 Shards & Blueprints, with an equal-size "Claim 1×" next to it
+  const bpN = Object.values(S.runBp).reduce((a, b) => a + b, 0);
+  const dblBtn = !S.doubled && adsShowable() ? `<div class="btnrow eq">
+      <button class="btn ad${SDK.adblock ? ' blocked' : ''}" data-a="dbl"><i class="ic ic-ad"></i>${bpN ? t('doubleBp') : t('double')} <i class="ic ic-gem"></i>+${game.shardsEarned()}${bpN ? ` 📘+${bpN}` : ''}</button>
+      <button class="btn" data-a="claim">${t('claim1')}</button></div>` : '';
+  const bpHTML = bpN ? `<div class="bprun"><span class="note">${t('bpRun')}</span>${Object.entries(S.runBp).map(([c, n]) => `<span class="bpchip"><img src="${unitIcon(c as Col)}" alt="">×${n}</span>`).join('')}</div>` : '';
   openModal(`<h2>${t('gameOver')}</h2>
     <div class="note">${title}</div>
     <div class="stat"><span>${t('reached')}<br><span class="big">${game.wave}</span></span><span>${t('best')}<br><span class="big">${best}</span>${isNew ? `<br><span class="newbest">${t('newBest')}</span>` : ''}</span></div>
@@ -750,12 +866,14 @@ function showGameOver() {
     <div class="note">⏱ ${mins}:${String(secs).padStart(2, '0')} · ✕${game.stats.kills} · ★${game.stats.maxTier}</div>
     ${killerHTML}
     <div class="gemline">${t('shardsEarned')} <i class="ic ic-gem"></i><b>+${S.shardsAwarded}</b> <span class="note">(<i class="ic ic-gem"></i>${save.shards})</span></div>
+    ${bpHTML}
     ${missionsHTML()}
     ${unlockHTML}${dailyHTML}
     ${reviveRow}
     ${dblBtn}
     ${dailyCard}
     <div class="btnrow"><button class="btn" data-a="upg"><i class="ic ic-up"></i>${t('upgrades')}</button>
+    <button class="btn" data-a="bp">📘 ${t('blueprints')}</button>
     <button class="btn" data-a="maps"><i class="ic ic-map"></i>${t('maps')}</button>
     <button class="btn gold" data-a="again"><i class="ic ic-play"></i>${t('playAgain')}</button></div>`, (sh) => {
     const revad = sh.querySelector<HTMLElement>('[data-a=revad]');
@@ -771,9 +889,14 @@ function showGameOver() {
     if (dbl) dbl.onclick = () => rewardedOrFree(() => {
       S.doubled = true;
       const extra = game.shardsEarned();
-      save.shards += extra; save.totalShards += extra; S.shardsAwarded += extra; writeSave();
+      save.shards += extra; save.totalShards += extra; S.shardsAwarded += extra;
+      for (const [c, n] of Object.entries(S.runBp)) { const b = save.blueprints[c]; if (b) b.cards += n; S.runBp[c] = n * 2; }
+      writeSave();
       showGameOver();
     });
+    const claim = sh.querySelector<HTMLElement>('[data-a=claim]');
+    if (claim) claim.onclick = () => { click(); S.doubled = true; showGameOver(); };
+    sh.querySelector<HTMLElement>('[data-a=bp]')!.onclick = () => { click(); showBlueprints(showGameOver); };
     sh.querySelector<HTMLElement>('[data-a=daily]')!.onclick = () => { click(); closeModal(); midgame(() => newRun(false, { daily: true })); };
     sh.querySelector<HTMLElement>('[data-a=upg]')!.onclick = () => { click(); showUpgrades(showGameOver); };
     sh.querySelector<HTMLElement>('[data-a=maps]')!.onclick = () => { click(); showMaps(showGameOver, false); };
@@ -866,7 +989,19 @@ function handleEvent(ev: Ev) {
       toast(b ? t('bi_' + b.kind) : t('bossWave'));
       break;
     }
-    case 'bosskill': AUDIO.play('prism'); SDK.happytime(); AUDIO.intense = game.bossAlive; break;
+    case 'bosskill': {
+      AUDIO.play('prism'); SDK.happytime(); AUDIO.intense = game.bossAlive;
+      // v1.3 boss blueprint chest
+      const n = Math.min(6, 2 + Math.floor(game.wave / 5));
+      grantBlueprints(n);
+      setTimeout(() => toast(`📘 ${tf('bpChest', { n })}`), 600);
+      break;
+    }
+    case 'lucky': AUDIO.play('lucky'); break;
+    case 'unlock': AUDIO.play('unlock'); break;
+    case 'mint': AUDIO.play('coin'); break;
+    case 'reroll': AUDIO.play('reroll'); break;
+    case 'buy': AUDIO.play('summon'); break;
     case 'wave':
       AUDIO.play('wave');
       if (ev.boss) R.banner(t('bossWave'), '#ff7aa0', 0.9, 1.6); else R.banner(`${t('wave')} ${ev.n}`, '#ffffff', 0.8, 1.2);
@@ -875,7 +1010,11 @@ function handleEvent(ev: Ev) {
       break;
     case 'bossphase': AUDIO.play(ev.kind === 'shift' ? 'prism' : 'boss'); break;
     case 'shieldbreak': AUDIO.play('boom'); break;
-    case 'waveclear': AUDIO.play('coin'); R.text(3.5, 5.0, `+${ev.bonus}`, '#ffd84a', 0.6, 1.0); if (game.pendingSkill) setTimeout(startSkillFlow, 900); break;
+    case 'waveclear':
+      AUDIO.play('coin'); R.text(3.5, 5.0, `+${ev.bonus}`, '#ffd84a', 0.6, 1.0);
+      if (game.pendingSkill) setTimeout(startSkillFlow, 900);
+      if (game.prepPaused && !S.prepHinted) { S.prepHinted = true; toast(t('prep')); }
+      break;
     case 'over': onGameOver(); break;
     case 'gold': AUDIO.play('coin'); break;
   }
@@ -896,6 +1035,7 @@ function exposeTestHooks() {
     newRun(opts: { map?: string; daily?: boolean }) { closeModal(true); newRun(false, opts); },
     dailyInfo: () => dailyInfo(dateKey()),
     checkMissions, activeMissions, showMaps: () => showMaps(() => closeModal(), false),
+    openUnlock, showBlueprints: () => showBlueprints(() => closeModal()), grantBlueprints, metaLevels,
   };
 }
 
@@ -955,7 +1095,8 @@ function checkMissions() {
     save.shards += done.reward; save.totalShards += done.reward;
     S.runMissions.push(done.id);
     changed = true;
-    toast(`✓ ${t('missionDone')} ${missionText(done)} · +${done.reward}💎`);
+    grantBlueprints(2);
+    toast(`✓ ${t('missionDone')} ${missionText(done)} · +${done.reward}💎 · 📘+2`);
     AUDIO.play('card');
   }
   if (S.daily && game.wave >= 10 && save.daily.date === dateKey() && !save.daily.claimed) {
@@ -1040,6 +1181,91 @@ function showMaps(back: () => void, midRun: boolean) {
     };
     sh.querySelectorAll<HTMLElement>('[data-map]').forEach(b => b.onclick = () => start({ map: b.dataset.map }));
     sh.querySelector<HTMLElement>('[data-daily]')!.onclick = () => start({ daily: true });
+    sh.querySelector<HTMLElement>('[data-a=back]')!.onclick = () => { click(); back(); };
+  });
+}
+
+// ------------------------------------------------------------------ v1.3 locked prism tiles
+function openUnlock(idx: number) {
+  if (S.mode !== 'play' || S.adActive || !game.locked[idx]) return;
+  S.mode = 'shop'; refreshGameplay(); hideTip();
+  vs.drag = null; down = null;
+  showUnlock(idx);
+}
+function closeShop() { closeModal(); S.mode = 'play'; refreshGameplay(); updateHUD(true); }
+function showUnlock(idx: number) {
+  if (!game.locked[idx]) { closeShop(); return; }
+  const cost = game.unlockCost();
+  const brk = game.phase === 'break';
+  const adLeft = AD_UNLOCKS_PER_RUN - game.adUnlocks;
+  const adOK = adsShowable() && adLeft > 0;
+  // rewarded unlock: only between waves (no rewarded offers during combat), at most 2 per run
+  const adBtn = adOK && brk ? `<button class="btn ad${SDK.adblock ? ' blocked' : ''}" data-a="uad"><i class="ic ic-ad"></i>${t('unlockAd')}</button>` : '';
+  const note = adOK ? (brk ? tf('unlockAdLeft', { n: adLeft }) : t('unlockAdLater')) : '';
+  openModal(`<h2>🔒 ${t('unlockTitle')}</h2>
+    <div class="note">${t('unlockDesc')}</div>
+    <div class="btnrow eq">
+      <button class="btn gold" data-a="ugold" ${game.gold < cost ? 'disabled' : ''}>${t('unlockGold')} <i class="ic ic-coin"></i>${cost}</button>
+      ${adBtn}
+      <button class="btn" data-a="uclose">${t('close')}</button>
+    </div>${note ? `<div class="note">${note}</div>` : ''}`, (sh) => {
+    sh.querySelector<HTMLElement>('[data-a=ugold]')!.onclick = () => {
+      if (!game.unlockTile(idx, 'gold')) { AUDIO.play('invalid'); return; }
+      closeShop();
+    };
+    const uad = sh.querySelector<HTMLElement>('[data-a=uad]');
+    if (uad) uad.onclick = () => {
+      if (SDK.adblock) { toast(t('adblock')); return; }
+      rewardedOrFree(() => { game.unlockTile(idx, 'ad'); closeShop(); });
+    };
+    sh.querySelector<HTMLElement>('[data-a=uclose]')!.onclick = () => { click(); closeShop(); };
+  });
+}
+
+// ------------------------------------------------------------------ v1.3 blueprints
+/** blueprint cards go straight into the save (like shards); towers on the board are 3x as likely */
+function grantBlueprints(n: number): Record<string, number> {
+  const present = new Set(game ? game.grid.filter(Boolean).map(u => u!.col) : []);
+  const w = BLUEPRINTS.map(c => present.has(c) ? 3 : 1);
+  const tot = w.reduce((a, b) => a + b, 0);
+  const got: Record<string, number> = {};
+  for (let k = 0; k < n; k++) {
+    let r = Math.random() * tot, i = 0;
+    for (; i < w.length - 1; i++) { r -= w[i]; if (r <= 0) break; }
+    const c = BLUEPRINTS[i];
+    const b = save.blueprints[c] || (save.blueprints[c] = { lv: 1, cards: 0 });
+    b.cards++;
+    got[c] = (got[c] || 0) + 1;
+    S.runBp[c] = (S.runBp[c] || 0) + 1;
+  }
+  writeSave();
+  return got;
+}
+function showBlueprints(back: () => void) {
+  const rows = BLUEPRINTS.map(c => {
+    const b = save.blueprints[c] || { lv: 1, cards: 0 };
+    const maxed = b.lv >= BP_MAX;
+    const need = maxed ? 0 : BP_CARDS[b.lv - 1];
+    const cost = bpShardCost(b.lv);
+    const can = !maxed && b.cards >= need && save.shards >= cost;
+    const pct = maxed ? 100 : Math.min(100, Math.round(100 * b.cards / need));
+    return `<div class="upg bp${b.lv >= 10 ? ' l10' : b.lv >= 5 ? ' l5' : ''}"><img src="${unitIcon(c)}" alt=""><div class="nm">${t('n_' + c)} <span class="lv">Lv.${b.lv}</span> <span class="note">+${Math.round((b.lv - 1) * BP_STEP * 100)}%</span>
+      <div class="bar"><i style="width:${pct}%"></i></div><div class="note">${maxed ? t('max') : `${b.cards}/${need} ${t('bpCards')}`}</div></div>
+      <button class="btn gold" data-bp="${c}" ${can ? '' : 'disabled'}>${maxed ? t('max') : `${t('bpUp')} <i class="ic ic-gem"></i>${cost}`}</button></div>`;
+  }).join('');
+  openModal(`<h2>📘 ${t('blueprints')}</h2><div class="gemline"><i class="ic ic-gem"></i><b>${save.shards}</b></div>
+    <div class="note">${t('bpDesc')}</div><div class="bpgrid">${rows}</div>
+    <div class="note">${t('nextRun')}</div><button class="btn wide" data-a="back">${t('back')}</button>`, (sh) => {
+    sh.querySelectorAll<HTMLElement>('[data-bp]').forEach(btn => btn.onclick = () => {
+      const c = btn.dataset.bp!;
+      const b = save.blueprints[c];
+      if (!b || b.lv >= BP_MAX) return;
+      const need = BP_CARDS[b.lv - 1], cost = bpShardCost(b.lv);
+      if (b.cards < need || save.shards < cost) return;
+      b.cards -= need; b.lv++; save.shards -= cost; writeSave();
+      AUDIO.unlock(); AUDIO.play('merge', Math.min(5, b.lv));
+      showBlueprints(back);
+    });
     sh.querySelector<HTMLElement>('[data-a=back]')!.onclick = () => { click(); back(); };
   });
 }

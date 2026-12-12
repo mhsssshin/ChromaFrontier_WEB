@@ -5,7 +5,7 @@ A web merge-defense game built for **CrazyGames**: summon primary-color elementa
 It is a web reimagining of the original *Chroma Frontier* (R/B/Y element identity, 2nd-color fusion, white/black ultimates). It uses that project's own art and the OFL-licensed Jua font.
 
 - Plain TypeScript + Canvas 2D, bundled with Vite. No game framework.
-- **Build: 10 files, ~599 KB** (zip ~514 KB). Initial download is far below the 20 MB mobile limit.
+- **Build: 10 files, ~647 KB** (zip ~532 KB). Initial download is far below the 20 MB mobile limit.
 - CrazyGames **HTML5 SDK v3**: loading/gameplay events, happytime, midgame + rewarded ads, Data-module saves, `muteAudio` setting, locale.
 - Desktop + mobile, landscape + portrait, mouse/touch/keyboard, inside an iframe.
 
@@ -14,6 +14,22 @@ It is a web reimagining of the original *Chroma Frontier* (R/B/Y element identit
 | ![](docs/screens/desktop_gameplay_crests.jpg) | ![](docs/screens/desktop_skill_pick.jpg) | ![](docs/screens/mobile_portrait_390x844.jpg) |
 | **Maps + Daily Challenge** | **Chroma Shifter boss** | **Game over: cause, missions, unlocks** |
 | ![](docs/screens/desktop_maps_daily.jpg) | ![](docs/screens/desktop_boss_shifter.jpg) | ![](docs/screens/mobile_game_over.jpg) |
+
+## v1.3 (Iron Grid: conduit synergies, market, locked tiles, blueprints)
+
+- **Support modules** (they merge ★1→★5 like towers, never attack, and feed their 4 up/down/left/right neighbors):
+  - **AMP (Chroma Amplifier):** neighbors attack +20% → +65% faster, and they paint foes 2× faster. Stacks with the White aura.
+  - **REL (Spectrum Relay):** copies each adjacent tower's element (Red splash, Blue slow, Yellow chain, Orange stun, Green shred, Purple pull) onto the other adjacent towers' shots at 35% → 75% power. It only reaches one step and only reads attack towers, so two relays side by side can never feed each other in a loop.
+  - **MNT (Chroma Mint):** +12 → +60 gold at every wave clear, +15% for each adjacent ★3+ tower.
+  - Glowing **conduit beams** link a module to the towers it feeds. While you drag, a dashed preview shows the beams the unit would join, plus the merge result (`R★1 + Y★1 → O★1`, `★2 + ★2 → ★3`).
+- **3-slot tactical market** above Summon: two weighted slots (towers / modules) and a rare slot that merges or fuses with your board right away, or a Prism Joker. It refreshes every wave clear, with 1 free reroll per wave, then gold (15 + 3×wave) or a rewarded reroll (between waves only). Prices follow the quick-summon price, and a market buy raises it the same way a summon does. Quick Summon is unchanged.
+- **Locked prism tiles:** 3–4 outer cells per map start locked. Tap one to unlock it for 80 / 160 / 280 / 400 gold, or with a rewarded ad (between waves, at most 2 per run). Unlocked tiles give +15% damage.
+- **Smart prep (AUTO-WAVE):** waves 1–2 always start on their own. From wave 3 the toggle (top of the right panel, or the HUD in portrait) can hold each break until **FIGHT WAVE**. It is saved, and ON by default (6 s breaks).
+- **Blueprints (11: 8 towers + 3 modules):** cards drop from boss chests (waves 5/10/15…) and missions. Duplicates level a tower or module permanently (Lv.1→10, +6% stats per level, golden halo at Lv.5 and prism halo at Lv.10). Upgrades cost cards plus shards.
+- **Meta and cards:** new upgrades `luckyMerge` (3–15% chance that a merge jumps one extra tier, using the seeded RNG so the daily stays fair) and `marketSlot` (2 free rerolls per wave). Six Grid skill cards: Wide Amplifier, Relay Boost, Critical Interest, Lucky Star, Locksmith, Flux.
+- **Ads (same safety rules as v1.2):** new rewarded spots are Market Reroll, Tile Unlock and Supply Drop (replaces the free Joker: a tower at the board's average tier or a Joker, every 3 waves), plus x2 Shards & Blueprints. Every rewarded button has the video icon and an `Ad` badge. Each sits next to an equal-size gold or close button. Under Basic Launch / no fill, `rewardedOrFree` still grants the first offer and then removes ad buttons.
+- **Save v3:** a v1/v2 save migrates with nothing lost (shards, upgrades, missions, maps, daily streak, settings). It gains `blueprints` and `settings.autoWave`.
+- **Tooling:** `npm run font` / `npm run build` find a working Python (`scripts/py.mjs`), because on Windows `python3` is often the Store stub. `npm run balance` runs on Windows (file URL import). The bot now shops, places modules and unlocks tiles, and the report adds gold checkpoints (`NOGRID=1` = v1.2 behaviour).
 
 ## v1.1.1 (mobile rendering fix)
 - Fixed a mobile-portrait rendering corruption seen on Android (Galaxy Z Fold7, CrazyGames): every frame now starts from a cleared, opaque canvas; offscreen caches (board background, enemy sprites) are checked and rebuilt after a GPU context loss / tab switch / fold-unfold.
@@ -54,7 +70,7 @@ It is a web reimagining of the original *Chroma Frontier* (R/B/Y element identit
 ```bash
 npm install
 npm run dev          # http://localhost:5173  (real SDK runs in "local" mode on localhost)
-npm run build        # typecheck -> dist/ -> release/chroma-frontier-web-v1.2.0.zip
+npm run build        # typecheck -> dist/ -> release/chroma-frontier-web-v1.3.0.zip
 npm test             # headless Playwright QA against dist/ (needs `npx playwright install chromium`)
 npm run balance      # bots play the real simulation (casual + reasonable), prints the wave distribution per meta level/map
 ```
@@ -132,7 +148,7 @@ Technical (verified, see `tests/QA_CHECKLIST.md`):
 - [x] Pause on tab hide / blur, plus an iOS `AudioContext.resume()` on `touchend`.
 
 What **you** need to do in the [Developer Portal](https://developer.crazygames.com/):
-1. Create the game → upload `release/chroma-frontier-web-v1.2.0.zip` as **HTML5** (index.html at the zip root) or the single-file build `release/chroma-frontier-single.html` (built with `python3 scripts/bundle_single.py dist`).
+1. Create the game → upload `release/chroma-frontier-web-v1.3.0.zip` as **HTML5** (index.html at the zip root) or the single-file build `release/chroma-frontier-single.html` (built with `python3 scripts/bundle_single.py dist`).
 2. Settings: orientation **both**, mobile **yes**; **Progress save: "Yes, using the Data module"**.
 3. Paste the description/controls/tags from `store_assets/listing.md`; upload the 3 covers (1920×1080, 800×1200, 800×800) and the 2 preview videos (`preview_landscape_1920x1080.mp4`, `preview_portrait_1080x1620.mp4`).
 4. Record 2 preview videos (15–20 s, no sound, no cursor): landscape 1080p 16:9 and portrait 1080p 2:3. Tip: play at 1.5x, show a merge → fusion → boss kill → skill pick.

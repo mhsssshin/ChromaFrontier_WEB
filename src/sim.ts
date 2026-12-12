@@ -2,7 +2,8 @@
 import {
   Col, PRIMARY, SECONDARY, TOWER, TIER_DMG, TIER_RATE, TIER_RANGE, ENEMY, EnemyKind, CARDS,
   mergeResult, MergeResult, isPrimary, isSecondary, MAX_TIER, Aff, AFFS, COMPLEMENT, WEAK_MUL, RESIST_MUL,
-  MapDef, MAPS, BOSS_CYCLE, DailyMod,
+  MapDef, MAPS, BOSS_CYCLE, DailyMod, SUPPORTS, isSupport, isAttacker, ELEM, Elem, SUPPORT, UNLOCK_COSTS, UNLOCK_BONUS,
+  BP_STEP, BP_MAX,
 } from './data';
 
 export const COLS = 5, ROWS = 5;
@@ -57,7 +58,11 @@ export interface Enemy {
 }
 export interface Spawn { kind: EnemyKind; aff: Aff | null; pi: number }
 export interface RunOpts { map?: string; mods?: DailyMod[]; daily?: boolean; tideAff?: Aff }
-export interface Proj { x: number; y: number; tx: number; ty: number; target: number; speed: number; dmg: number; radius: number; col: Col; alive: boolean }
+export interface Proj { x: number; y: number; tx: number; ty: number; target: number; speed: number; dmg: number; radius: number; col: Col; alive: boolean; tint?: number }
+/** v1.3 Iron Grid */
+export interface MarketItem { col: Col; tier: number; rare: boolean }
+export interface RelayFx { el: Elem; p: number }
+export interface Conduit { a: number; b: number; col: Col }
 export interface Pool { x: number; y: number; r: number; t: number; t0: number; dps: number; col: 'G' | 'P'; shred: number; pull: number }
 export type Ev =
   | { t: 'merge'; idx: number; col: Col; tier: number; kind: string }
@@ -83,7 +88,12 @@ export type Ev =
   | { t: 'bossspawn' }
   | { t: 'over' }
   | { t: 'revive' }
-  | { t: 'gold'; v: number };
+  | { t: 'gold'; v: number }
+  | { t: 'lucky'; idx: number; tier: number }
+  | { t: 'unlock'; idx: number }
+  | { t: 'mint'; idx: number; v: number }
+  | { t: 'reroll' }
+  | { t: 'buy'; idx: number; col: Col };
 
 export interface Meta { [k: string]: number }
 export type Rng = () => number;
@@ -102,7 +112,7 @@ export class Game {
   wave = 0;
   phase: 'spawn' | 'clear' | 'break' = 'break';
   phaseT = 0;
-  breakDur = 5;
+  breakDur = 6;
   queue: EnemyKind[] = [];
   spawnT = 0;
   spawnInt = 1;
@@ -120,6 +130,7 @@ export class Game {
   stats = {
     kills: 0, merges: 0, fusions: 0, prisms: 0, bosses: 0, summons: 0, maxTier: 1, leaks: 0,
     weakKills: 0, whites: 0, blacks: 0, shields: 0, epics: 0, noLeakWave: 0,
+    luckyMerges: 0, mintGold: 0, unlocks: 0,
   };
   private nid = 1;
   hasteAura: number[] = new Array(COLS * ROWS).fill(0);
@@ -142,6 +153,27 @@ export class Game {
   chainCount = 0;
   pendingStarter = false;
   private splitAcc = 0;
+  // ---- v1.3 Iron Grid ----
+  /** outer prism tiles still locked this run */
+  locked: boolean[] = new Array(COLS * ROWS).fill(false);
+  /** tiles unlocked this run: mini prism, +15% damage */
+  bonusTile: boolean[] = new Array(COLS * ROWS).fill(false);
+  unlocks = 0;
+  adUnlocks = 0;
+  /** conduit cache (recomputed only when the board changes) */
+  conduits: Conduit[] = [];
+  tintMul: number[] = new Array(COLS * ROWS).fill(1);
+  relay: (RelayFx[] | null)[] = new Array(COLS * ROWS).fill(null);
+  mintAdj: number[] = new Array(COLS * ROWS).fill(0);
+  conduitRecalcs = 0;
+  /** tactical 3-slot market, refreshed every wave clear */
+  market: (MarketItem | null)[] = [null, null, null];
+  rerollsUsed = 0;
+  marketBuys = 0;
+  /** AUTO-WAVE off: from wave 3 the break waits for FIGHT WAVE */
+  autoWave = true;
+  prepPaused = false;
+  private curTint = 1;
 
   constructor(meta: Meta = {}, rng: Rng = Math.random, opts: RunOpts = {}) {
     this.meta = meta;
@@ -150,6 +182,7 @@ export class Game {
     this.paths = this.map.paths.map(buildPath);
     for (const i of this.map.blocked) this.blocked[i] = true;
     for (const i of this.map.boost) this.boost[i] = true;
+    for (const i of this.map.locked || []) if (!this.blocked[i]) this.locked[i] = true;
     this.mods = opts.mods || [];
     this.daily = !!opts.daily;
     this.tideAff = opts.tideAff || 'B';
@@ -167,6 +200,8 @@ export class Game {
     this.phase = 'break';
     this.phaseT = 2.0; // first wave starts 2s after boot
     this.planWave(1);
+    this.rollMarket();
+    this.recomputeConduits();
   }
   mod(m: DailyMod) { return this.mods.includes(m); }
 
@@ -180,7 +215,20 @@ export class Game {
     if (col === 'O') m *= 1 + 0.25 * this.lvl('magma');
     if (col === 'G') m *= 1 + 0.3 * this.lvl('corrode');
     if (col === 'W') m *= 1 + 0.4 * this.lvl('prismlight');
-    return m;
+    return m * this.bpMul(col);
+  }
+  /** v1.3 blueprint level (1..10) of a tower / module, from meta `bp_<col>` */
+  bpLv(col: Col) { return Math.max(1, Math.min(BP_MAX, this.meta['bp_' + col] || 1)); }
+  bpMul(col: Col) { return col === 'J' ? 1 : 1 + BP_STEP * (this.bpLv(col) - 1); }
+  luckyChance() { return 0.03 * (this.meta.luckyMerge || 0) + 0.05 * this.lvl('luckystar'); }
+  fluxMul() { return 1 + 0.2 * this.lvl('flux'); }
+  /** AMP attack-speed bonus, REL transfer power, MNT gold: per tier, with cards + blueprints */
+  supportPower(col: Col, tier: number): number {
+    if (!isSupport(col)) return 0;
+    const base = SUPPORT[col as 'A' | 'L' | 'M'].tiers[Math.max(0, Math.min(4, tier - 1))];
+    let m = this.fluxMul() * this.bpMul(col);
+    if (col === 'L') m *= 1 + 0.3 * this.lvl('relayboost');
+    return base * m;
   }
   summonCost() {
     const disc = (1 - 0.04 * (this.meta.discount || 0)) * (1 - 0.12 * this.lvl('bulk'));
@@ -197,6 +245,7 @@ export class Game {
     let d = TOWER[u.col].dmg * Math.pow(TIER_DMG, u.tier - 1) * this.dmgMul(u.col);
     if (idx >= 0) {
       if (this.boost[idx]) d *= 1.35;
+      if (this.bonusTile[idx]) d *= 1 + UNLOCK_BONUS;
       const rs = this.lvl('resonance');
       if (rs) d *= 1 + 0.08 * rs * this.neighborColors(idx, u.col);
     }
@@ -209,7 +258,7 @@ export class Game {
       const cc = c + dc, rr = r + dr;
       if (cc < 0 || rr < 0 || cc >= COLS || rr >= ROWS) continue;
       const o = this.grid[rr * COLS + cc];
-      if (o && o.col !== col && o.col !== 'J') seen.add(o.col);
+      if (o && o.col !== col && isAttacker(o.col)) seen.add(o.col);
     }
     return seen.size;
   }
@@ -236,13 +285,15 @@ export class Game {
   place(idx: number, col: Col, tier: number): Unit {
     const u: Unit = { id: this.nid++, col, tier, cd: 0.3 + this.rng() * 0.3, born: this.time, flash: 0, kick: 0, aim: -Math.PI / 2 };
     this.grid[idx] = u;
-    if (tier > this.stats.maxTier) this.stats.maxTier = tier;
-    this.recalcAura();
+    if (tier > this.stats.maxTier && !isSupport(col)) this.stats.maxTier = tier;
+    this.recomputeConduits();
     return u;
   }
+  /** a cell a tower can stand on right now */
+  open(i: number) { return i >= 0 && i < this.grid.length && !this.blocked[i] && !this.locked[i]; }
   randomEmpty(): number {
     const e: number[] = [];
-    this.grid.forEach((u, i) => { if (!u && !this.blocked[i]) e.push(i); });
+    this.grid.forEach((u, i) => { if (!u && this.open(i)) e.push(i); });
     if (!e.length) return -1;
     return e[Math.floor(this.rng() * e.length)];
   }
@@ -268,6 +319,18 @@ export class Game {
     this.events.push({ t: 'summon', idx, col: 'J' });
     return idx;
   }
+  /** v1.3 rewarded Supply Drop: a primary tower at the board's average tier (max ★4), or a Prism Joker */
+  supplyDrop(): number {
+    const idx = this.randomEmpty();
+    if (idx < 0) return -1;
+    if (this.rng() < 0.35) return this.addJoker();
+    const us = this.grid.filter(u => u && isAttacker(u.col)) as Unit[];
+    const avg = us.length ? Math.round(us.reduce((a, u) => a + u.tier, 0) / us.length) : 1;
+    const col = PRIMARY[Math.floor(this.rng() * 3)];
+    this.place(idx, col, Math.max(1, Math.min(4, avg)));
+    this.events.push({ t: 'summon', idx, col });
+    return idx;
+  }
   buyJoker(): number {
     if (this.gold < this.jokerCost() || this.randomEmpty() < 0) return -1;
     this.gold -= this.jokerCost();
@@ -281,18 +344,22 @@ export class Game {
   }
   /** Drag `from` onto `to`. Returns 'merge' | 'move' | 'swap' | 'none'. */
   drop(from: number, to: number): string {
-    if (from === to || from < 0 || to < 0 || this.blocked[to]) return 'none';
+    if (from === to || from < 0 || to < 0 || this.blocked[to] || this.locked[to]) return 'none';
     const a = this.grid[from], b = this.grid[to];
     if (!a) return 'none';
     if (!b) {
-      this.grid[to] = a; this.grid[from] = null; this.recalcAura();
+      this.grid[to] = a; this.grid[from] = null; this.recomputeConduits();
       this.events.push({ t: 'move', idx: to });
       return 'move';
     }
     const r = mergeResult(a.col, a.tier, b.col, b.tier);
     if (r) {
       this.grid[from] = null;
-      const u = this.place(to, r.col, r.tier);
+      // v1.3 Lucky Merge: a chance to jump one extra tier (seeded rng: daily runs stay fair)
+      let tier = r.tier, lucky = false;
+      const lc = this.luckyChance();
+      if (lc > 0 && r.kind !== 'prism' && tier < MAX_TIER && this.rng() < lc) { tier++; lucky = true; }
+      const u = this.place(to, r.col, tier);
       u.flash = 1;
       this.stats.merges++;
       if (r.kind === 'fusion') {
@@ -303,29 +370,165 @@ export class Game {
       if (r.kind === 'prism') this.stats.prisms++;
       if (r.col === 'W' && a.col !== 'W') this.stats.whites++;
       if (r.col === 'K' && a.col !== 'K') this.stats.blacks++;
-      this.events.push({ t: 'merge', idx: to, col: r.col, tier: r.tier, kind: r.kind });
-      this.hitStop = Math.max(this.hitStop, r.kind === 'prism' ? 0.12 : 0.05);
+      this.events.push({ t: 'merge', idx: to, col: r.col, tier, kind: r.kind });
+      if (lucky) { this.stats.luckyMerges++; this.events.push({ t: 'lucky', idx: to, tier }); }
+      this.hitStop = Math.max(this.hitStop, r.kind === 'prism' || lucky ? 0.12 : 0.05);
       return 'merge';
     }
     // swap positions
-    this.grid[to] = a; this.grid[from] = b; this.recalcAura();
+    this.grid[to] = a; this.grid[from] = b; this.recomputeConduits();
     this.events.push({ t: 'move', idx: to });
     return 'swap';
   }
-  recalcAura() {
-    this.hasteAura.fill(0);
-    for (let i = 0; i < this.grid.length; i++) {
+  /** kept for older callers: the White haste aura is part of the conduit pass now */
+  recalcAura() { this.recomputeConduits(); }
+  /** grid neighbors: 4-way (up/down/left/right) or 8-way */
+  neighbors(i: number, eight = false): number[] {
+    const c = i % COLS, r = Math.floor(i / COLS), out: number[] = [];
+    for (let dr = -1; dr <= 1; dr++) for (let dc = -1; dc <= 1; dc++) {
+      if (!dr && !dc) continue;
+      if (!eight && dr && dc) continue;
+      const cc = c + dc, rr = r + dr;
+      if (cc < 0 || rr < 0 || cc >= COLS || rr >= ROWS) continue;
+      out.push(rr * COLS + cc);
+    }
+    return out;
+  }
+  /**
+   * v1.3 Iron Grid conduits. Called only when the board changes (place / merge / move / unlock / card),
+   * never per frame. White keeps its 8-way haste aura; AMP adds attack speed and 2x tint speed to its
+   * 4 neighbors (8 with Wide Amplifier); REL copies each adjacent attack tower's element onto the other
+   * adjacent towers' attacks (1 hop, attack towers only: two RELs never feed each other, so no loops);
+   * MNT counts adjacent ★3+ towers for its wave-end payout.
+   */
+  recomputeConduits() {
+    this.conduitRecalcs++;
+    const N = this.grid.length;
+    this.hasteAura.fill(0); this.tintMul.fill(1); this.mintAdj.fill(0);
+    this.relay = new Array(N).fill(null);
+    this.conduits = [];
+    const amp = new Array(N).fill(0);
+    for (let i = 0; i < N; i++) {
       const u = this.grid[i];
-      if (!u || u.col !== 'W') continue;
-      const c = i % COLS, r = Math.floor(i / COLS);
-      for (let dr = -1; dr <= 1; dr++) for (let dc = -1; dc <= 1; dc++) {
-        if (!dr && !dc) continue;
-        const cc = c + dc, rr = r + dr;
-        if (cc < 0 || rr < 0 || cc >= COLS || rr >= ROWS) continue;
-        const j = rr * COLS + cc;
-        this.hasteAura[j] = Math.max(this.hasteAura[j], 0.25 + 0.05 * u.tier);
+      if (!u) continue;
+      if (u.col === 'W') {
+        for (const j of this.neighbors(i, true)) this.hasteAura[j] = Math.max(this.hasteAura[j], 0.25 + 0.05 * u.tier);
+        continue;
+      }
+      if (!isSupport(u.col)) continue;
+      const nb = this.neighbors(i, u.col === 'A' && this.lvl('ampwide') > 0)
+        .filter(j => { const o = this.grid[j]; return !!o && isAttacker(o.col); });
+      const pw = this.supportPower(u.col, u.tier);
+      for (const j of nb) this.conduits.push({ a: i, b: j, col: u.col });
+      if (u.col === 'A') {
+        for (const j of nb) { amp[j] = Math.max(amp[j], pw); this.tintMul[j] = 2; }
+      } else if (u.col === 'L') {
+        for (const b of nb) {
+          const tb = this.grid[b]!;
+          if (tb.col === 'W') continue; // the map-wide laser does not take relayed effects
+          for (const a of nb) {
+            if (a === b) continue;
+            const el = ELEM[this.grid[a]!.col];
+            if (!el || ELEM[tb.col] === el) continue;
+            const list = this.relay[b] || (this.relay[b] = []);
+            const cur = list.find(x => x.el === el);
+            if (cur) cur.p = Math.max(cur.p, pw); else list.push({ el, p: pw });
+          }
+        }
+      } else if (u.col === 'M') {
+        this.mintAdj[i] = nb.filter(j => this.grid[j]!.tier >= 3).length;
       }
     }
+    for (let j = 0; j < N; j++) this.hasteAura[j] += amp[j];
+  }
+
+  // ---------------- v1.3 locked prism tiles ----------------
+  lockedLeft() { return this.locked.filter(Boolean).length; }
+  unlockCost() { return UNLOCK_COSTS[Math.min(this.unlocks, UNLOCK_COSTS.length - 1)]; }
+  /** how: 'gold' pays unlockCost(); 'ad' / 'free' (rewarded or a card) costs nothing */
+  unlockTile(idx: number, how: 'gold' | 'ad' | 'free' = 'gold'): boolean {
+    if (idx < 0 || !this.locked[idx]) return false;
+    if (how === 'gold') {
+      const c = this.unlockCost();
+      if (this.gold < c) return false;
+      this.gold -= c;
+    }
+    if (how === 'ad') this.adUnlocks++;
+    this.locked[idx] = false;
+    this.bonusTile[idx] = true;
+    this.unlocks++;
+    this.stats.unlocks++;
+    this.events.push({ t: 'unlock', idx });
+    this.recomputeConduits();
+    return true;
+  }
+
+  // ---------------- v1.3 tactical market ----------------
+  freeRerolls() { return 1 + (this.meta.marketSlot ? 1 : 0); }
+  freeRerollsLeft() { return Math.max(0, this.freeRerolls() - this.rerollsUsed); }
+  marketRerollCost() { return 15 + this.wave * 3; }
+  /** live price: follows the quick-summon cost so the market never undercuts the summon economy */
+  marketCost(it: MarketItem): number {
+    if (it.col === 'J') return Math.round(this.jokerCost() * 0.6);
+    const kind = isPrimary(it.col) ? 1 : isSecondary(it.col) ? 1.8 : isSupport(it.col) ? 1.8 : 1;
+    const tier = [1, 2.1, 4.4, 9, 18][Math.max(0, Math.min(4, it.tier - 1))];
+    return Math.round(this.summonCost() * kind * tier * (it.rare ? 1.1 : 1));
+  }
+  private marketPick(w: number): MarketItem {
+    const r = this.rng();
+    if (r < (w >= 2 ? 0.26 : 0.14)) return { col: SUPPORTS[Math.floor(this.rng() * 3)], tier: 1, rare: false };
+    const sec = w >= 5 && this.rng() < Math.min(0.4, 0.1 + 0.012 * w);
+    const col = sec ? SECONDARY[Math.floor(this.rng() * 3)] : PRIMARY[Math.floor(this.rng() * 3)];
+    return { col, tier: this.rng() < Math.min(0.45, 0.05 * w) ? 2 : 1, rare: false };
+  }
+  /** slot 3: something that merges / fuses with the current board right away, or a Prism Joker */
+  private marketRare(w: number): MarketItem {
+    const r = this.rng();
+    if (r < 0.2) return { col: 'J', tier: 1, rare: true };
+    const units = this.grid.filter(u => u && u.col !== 'J' && u.tier < MAX_TIER && !isUltimate2(u.col)) as Unit[];
+    if (units.length && r < 0.88) {
+      const u = units[Math.floor(this.rng() * units.length)];
+      if (isSupport(u.col) || this.rng() < 0.5) return { col: u.col, tier: u.tier, rare: true };
+      if (isPrimary(u.col)) { const o = PRIMARY.filter(c => c !== u.col); return { col: o[Math.floor(this.rng() * 2)], tier: u.tier, rare: true }; }
+      // secondary + its complementary primary = White
+      const parts: Record<string, Col> = { O: 'B', G: 'R', P: 'Y' };
+      return { col: parts[u.col] || 'R', tier: u.tier, rare: true };
+    }
+    return { col: SECONDARY[Math.floor(this.rng() * 3)], tier: Math.min(3, 1 + Math.floor(w / 10)), rare: true };
+  }
+  rollMarket() {
+    const w = this.wave + 1; // the wave being prepared
+    this.market = [this.marketPick(w), this.marketPick(w), this.marketRare(w)];
+  }
+  /** mode: 'free' (per-wave free reroll), 'gold' or 'ad' (rewarded) */
+  rerollMarket(mode: 'free' | 'gold' | 'ad'): boolean {
+    if (this.over) return false;
+    if (mode === 'free') { if (this.freeRerollsLeft() <= 0) return false; this.rerollsUsed++; }
+    else if (mode === 'gold') { const c = this.marketRerollCost(); if (this.gold < c) return false; this.gold -= c; }
+    this.rollMarket();
+    this.events.push({ t: 'reroll' });
+    return true;
+  }
+  canBuy(i: number) { const it = this.market[i]; return !!it && !this.over && this.gold >= this.marketCost(it) && this.randomEmpty() >= 0; }
+  /** buy slot i onto cell `at` (or a random free cell); returns the cell or -1 */
+  buyMarketSlot(i: number, at = -1): number {
+    const it = this.market[i];
+    if (!it || this.over) return -1;
+    const cost = this.marketCost(it);
+    if (this.gold < cost) return -1;
+    const idx = at >= 0 && !this.grid[at] && this.open(at) ? at : this.randomEmpty();
+    if (idx < 0) return -1;
+    this.gold -= cost;
+    this.summons++; // market buys raise the summon price like a quick summon does
+    this.marketBuys++;
+    this.market[i] = null;
+    this.place(idx, it.col, it.tier);
+    this.events.push({ t: 'buy', idx, col: it.col });
+    return idx;
+  }
+  setAutoWave(on: boolean) {
+    this.autoWave = on;
+    if (on && this.prepPaused) { this.prepPaused = false; this.phaseT = Math.min(Math.max(this.phaseT, 0), this.breakDur); }
   }
 
   // ---------------- waves ----------------
@@ -451,7 +654,7 @@ export class Game {
     this.enemies.push(e);
     return e;
   }
-  skipBreak() { if (this.phase === 'break' && !this.pendingSkill && !this.over) this.phaseT = 0; }
+  skipBreak() { if (this.phase === 'break' && !this.pendingSkill && !this.over) { this.phaseT = 0; this.prepPaused = false; } }
 
   // ---------------- combat ----------------
   damage(e: Enemy, amt: number, col: Col, critable = true) {
@@ -483,7 +686,7 @@ export class Game {
     e.hitT = 0.12;
     if (col !== 'J') {
       if (e.tint !== col) { e.tint = col; e.tintAmt = Math.max(0.35, e.tintAmt * 0.6); }
-      e.tintAmt = Math.min(1, e.tintAmt + 0.22);
+      e.tintAmt = Math.min(1, e.tintAmt + 0.22 * this.curTint);
     }
     e.acc += amt; e.accCol = col; e.accCrit = e.accCrit || crit;
     if (e.hp <= 0) this.kill(e);
@@ -574,11 +777,42 @@ export class Game {
     return this.enemies.filter(e => e.alive && e.s > 0 && Math.hypot(e.x - x, e.y - y) <= r + e.size * 0.5);
   }
   fire(u: Unit, idx: number): boolean {
+    if (!isAttacker(u.col)) return false;
+    this.curTint = this.tintMul[idx];
+    try { return this.fireInner(u, idx); } finally { this.curTint = 1; }
+  }
+  /** v1.3 Spectrum Relay: copied element effects ride on this tower's shot (1 hop) */
+  applyRelay(idx: number, target: Enemy, dmg: number) {
+    const fx = this.relay[idx];
+    if (!fx || !target.alive && !fx.some(f => f.el === 'splash' || f.el === 'chain')) return;
+    for (const { el, p } of fx) {
+      switch (el) {
+        case 'slow': if (target.alive) { target.slowT = Math.max(target.slowT, 1.2); target.slowAmt = Math.max(target.slowAmt, Math.min(0.75, 0.45 * p) * (target.boss ? 0.5 : 1)); } break;
+        case 'stun': if (target.alive) target.stunT = Math.max(target.stunT, 0.4 * p * (target.boss ? 0.3 : 1)); break;
+        case 'shred': if (target.alive) { target.shredT = Math.max(target.shredT, 1.2); target.shred = Math.max(target.shred, 0.3 * p); } break;
+        case 'pull': if (target.alive) target.s = Math.max(0.05, target.s - 0.3 * p * (target.boss ? 0.25 : 1)); break;
+        case 'splash': {
+          const r = 0.8;
+          for (const o of this.inRange(target.x, target.y, r)) if (o !== target) this.damage(o, dmg * 0.5 * p, 'R', false);
+          this.events.push({ t: 'boom', x: target.x, y: target.y, r: r * 0.8, col: 'R' });
+          break;
+        }
+        case 'chain': {
+          const near = this.enemies.filter(o => o.alive && o.s > 0 && o !== target && Math.hypot(o.x - target.x, o.y - target.y) < 1.9)
+            .sort((a, b) => Math.hypot(a.x - target.x, a.y - target.y) - Math.hypot(b.x - target.x, b.y - target.y)).slice(0, 2);
+          if (!near.length) break;
+          this.events.push({ t: 'chain', pts: [[target.x, target.y], ...near.map(o => [o.x, o.y] as [number, number])], col: 'Y' });
+          for (const o of near) this.damage(o, dmg * 0.45 * p, 'Y', false);
+          break;
+        }
+      }
+    }
+  }
+  private fireInner(u: Unit, idx: number): boolean {
     const [ux, uy] = cellCenter(idx);
     const rng = this.unitRange(u, idx);
     const dmg = this.unitDmg(u, idx);
     const col = u.col;
-    if (col === 'J') return false;
     if (col === 'W') {
       const all = this.enemies.filter(e => e.alive && e.s > 0);
       if (!all.length) return false;
@@ -596,7 +830,7 @@ export class Game {
     this.events.push({ t: 'shoot', idx, col });
     switch (col) {
       case 'R': {
-        this.projs.push({ x: ux, y: uy - 0.2, tx: target.x, ty: target.y, target: target.id, speed: 9, dmg, radius: 0.85 * (1 + 0.25 * this.lvl('inferno')), col: 'R', alive: true });
+        this.projs.push({ x: ux, y: uy - 0.2, tx: target.x, ty: target.y, target: target.id, speed: 9, dmg, radius: 0.85 * (1 + 0.25 * this.lvl('inferno')), col: 'R', alive: true, tint: this.curTint });
         break;
       }
       case 'B': {
@@ -679,6 +913,7 @@ export class Game {
         break;
       }
     }
+    if (this.relay[idx]) this.applyRelay(idx, target, dmg);
     return true;
   }
 
@@ -699,7 +934,7 @@ export class Game {
     this.time += dt;
     // wave flow
     if (this.phase === 'break') {
-      this.phaseT -= dt;
+      if (!this.prepPaused) this.phaseT -= dt;
       if (this.phaseT <= 0) this.startWave();
     } else if (this.phase === 'spawn') {
       this.spawnT -= dt;
@@ -719,6 +954,7 @@ export class Game {
       if (!u) continue;
       u.flash = Math.max(0, u.flash - dt * 2.5);
       u.kick = Math.max(0, u.kick - dt * 6);
+      if (!isAttacker(u.col)) continue;
       u.cd -= dt;
       if (u.cd <= 0) {
         if (this.fire(u, i)) u.cd = this.unitInterval(u, i);
@@ -734,6 +970,7 @@ export class Game {
       const mv = p.speed * dt;
       if (d <= mv) {
         p.alive = false;
+        this.curTint = p.tint || 1;
         const ig = this.lvl('ignite');
         for (const e of this.inRange(p.tx, p.ty, p.radius)) {
           const d = p.dmg * (t && e === t ? 1 : 0.75);
@@ -741,6 +978,7 @@ export class Game {
           this.damage(e, d, p.col, true);
         }
         this.events.push({ t: 'boom', x: p.tx, y: p.ty, r: p.radius, col: p.col });
+        this.curTint = 1;
       } else { p.x += dx / d * mv; p.y += dy / d * mv; }
     }
     this.projs = this.projs.filter(p => p.alive);
@@ -804,13 +1042,29 @@ export class Game {
     let bonus = Math.round((12 + 3 * n) * (1 + 0.35 * this.lvl('prospector')));
     const intr = this.lvl('interest');
     if (intr) bonus += Math.min(Math.floor(this.gold * 0.06 * intr), 40 * intr);
+    // v1.3 Chroma Mint payouts (+15% per adjacent ★3+ tower; Critical Interest can double one)
+    for (let i = 0; i < this.grid.length; i++) {
+      const u = this.grid[i];
+      if (!u || u.col !== 'M') continue;
+      let v = this.supportPower('M', u.tier) * (1 + 0.15 * this.mintAdj[i]);
+      const mc = this.lvl('mintcrit');
+      if (mc && this.rng() < 0.15 * mc) v *= 2;
+      const g = Math.round(v);
+      bonus += g;
+      this.stats.mintGold += g;
+      this.events.push({ t: 'mint', idx: i, v: g });
+    }
     this.gold += bonus;
     if (!this.leakedThisWave && n >= 8) this.stats.noLeakWave = Math.max(this.stats.noLeakWave, n);
     this.events.push({ t: 'waveclear', n, bonus });
     this.phase = 'break';
     // early breaks are short so the first minutes move fast
     this.phaseT = this.isBossWave(n) ? 4 : n < 4 ? 3 : this.breakDur;
+    // v1.3 smart prep: with AUTO-WAVE off, the break before wave 3+ waits for FIGHT WAVE
+    this.prepPaused = !this.autoWave && n >= 2;
     this.planWave(n + 1);
+    this.rerollsUsed = 0;
+    this.rollMarket();
     if (this.isBossWave(n)) this.pendingSkill = true;
     else if (n === 2 && this.meta.starter) { this.pendingSkill = true; this.pendingStarter = true; }
   }
@@ -820,7 +1074,7 @@ export class Game {
     const present = new Set(this.grid.filter(Boolean).map(u => u!.col));
     const tags: Record<string, number> = {};
     for (const id in this.cards) { const c = CARDS.find(x => x.id === id); if (c) tags[c.tag] = (tags[c.tag] || 0) + this.cards[id]; }
-    const pool = CARDS.filter(c => this.lvl(c.id) < c.max).map(c => {
+    const pool = CARDS.filter(c => this.lvl(c.id) < c.max && (c.id !== 'locksmith' || this.lockedLeft() > 0)).map(c => {
       let w = [6, 3, 1.2][c.rarity];
       if (typeof c.icon === 'string' && c.icon.length === 1 && present.has(c.icon as Col)) w *= 2.5;
       // build momentum: cards of an archetype you already invested in show up more
@@ -843,6 +1097,8 @@ export class Game {
     this.cards[id] = (this.cards[id] || 0) + 1;
     if (CARDS.find(c => c.id === id)?.rarity === 2) this.stats.epics++;
     if (id === 'fortify') { this.coreMax += 6; this.coreHp = Math.min(this.coreMax, this.coreHp + 6); }
+    if (id === 'locksmith') { const i = this.locked.findIndex(Boolean); if (i >= 0) this.unlockTile(i, 'free'); }
+    if (id === 'ampwide' || id === 'flux' || id === 'relayboost') this.recomputeConduits();
   }
   resumeAfterSkill() { this.pendingSkill = false; this.pendingStarter = false; }
 
@@ -876,4 +1132,5 @@ export class Game {
 }
 
 export function isTier(col: Col) { return isPrimary(col) || isSecondary(col); }
+function isUltimate2(col: Col) { return col === 'W' || col === 'K'; }
 export { MAX_TIER };

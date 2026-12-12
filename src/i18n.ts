@@ -59,6 +59,20 @@ const EN = {
   lbl_weak: 'WEAK!', lbl_resist: 'RESIST', lbl_shift: 'COLOR SHIFT!', lbl_shield: 'SHIELD UP!', lbl_summon: 'SUMMONS!',
   bi_king: 'Grey King: summons minions', bi_shifter: 'Chroma Shifter: changes color', bi_bulwark: 'Bulwark: shields return',
   weakTo: 'weak to', boostTile: 'Prism tile: +35% dmg, +range', recipesWeak: 'Crest ◀ weak to',
+  // v1.3 Iron Grid
+  t_A: 'Chroma Amplifier · neighbors attack faster, tint 2x', t_L: 'Spectrum Relay · copies neighbor effects', t_M: 'Chroma Mint · gold every wave',
+  n_A: 'AMP', n_L: 'REL', n_M: 'MNT', n_R: 'Red', n_B: 'Blue', n_Y: 'Yellow', n_O: 'Orange', n_G: 'Green', n_P: 'Purple', n_W: 'White', n_K: 'Black',
+  syn_A: 'Neighbors: attack speed +{v}%', syn_L: 'Shares neighbor effects at {v}%', syn_M: 'Wave end: +{v} gold',
+  syn_amp: 'AMP: attack speed +{v}%', syn_rel: 'Relayed', el_splash: 'Splash', el_slow: 'Slow', el_chain: 'Chain', el_stun: 'Stun', el_shred: 'Shred', el_pull: 'Pull',
+  c_ampwide: 'AMP boosts all 8 neighbors', c_relayboost: 'REL transfer +30%', c_mintcrit: 'MNT: 15% chance to pay x2',
+  c_luckystar: 'Lucky Merge chance +5%', c_locksmith: 'Unlock a locked tile now, free', c_flux: 'All conduit synergies +20%',
+  tag_grid: 'Grid', upgLuckyMerge: 'Lucky Merge +3% (tier jump)', upgMarketSlot: 'Market: 2 free rerolls per wave',
+  market: 'Market', autoOn: 'ON', autoOff: 'OFF', rerollFree: 'Free', autoWave: 'AUTO-WAVE', fightWave: 'FIGHT WAVE', prep: 'Prep phase: place, shop, then fight!',
+  unlockTitle: 'Locked Prism Tile', unlockDesc: 'Unlocked outer tiles are mini prisms: +15% damage.', unlockGold: 'Unlock',
+  unlockAd: 'Unlock', unlockAdLater: 'Ad unlock: between waves', unlockAdLeft: '{n} ad unlocks left this run', lockedTip: 'Locked tile: tap to unlock',
+  noSpace: 'No free tile!', supplyDrop: 'Supply drop', blueprints: 'Blueprints', bpDesc: 'Duplicate cards level up a tower for good: +6% stats per level. Glow at Lv.5 and Lv.10.',
+  bpUp: 'Level up', bpChest: 'Blueprint chest! +{n} cards', bpCards: 'cards', claim1: 'Claim 1×', doubleBp: 'x2 Shards & Blueprints', bpRun: 'Blueprints this run',
+  lucky: 'LUCKY MERGE!', tileBonus: 'Unlocked tile: +15% dmg', missionBp: '+2 blueprint cards',
 };
 type Dict = typeof EN;
 const KO: Dict = {
@@ -119,6 +133,20 @@ const KO: Dict = {
   lbl_weak: '약점!', lbl_resist: '저항', lbl_shift: '색 변환!', lbl_shield: '보호막!', lbl_summon: '소환!',
   bi_king: '회색 왕: 부하 소환', bi_shifter: '크로마 변신자: 색 변환', bi_bulwark: '철벽: 보호막 재생',
   weakTo: '약점', boostTile: '프리즘 타일: 피해 +35%, 사거리 +', recipesWeak: '문장 ◀ 약점',
+  // v1.3 아이언 그리드
+  t_A: '크로마 증폭기 · 이웃 공속 증가, 염색 2배', t_L: '스펙트럼 릴레이 · 이웃 효과 전이', t_M: '크로마 조폐기 · 웨이브마다 골드',
+  n_A: '증폭', n_L: '릴레이', n_M: '조폐', n_R: '빨강', n_B: '파랑', n_Y: '노랑', n_O: '주황', n_G: '초록', n_P: '보라', n_W: '흰색', n_K: '검정',
+  syn_A: '이웃 공속 +{v}%', syn_L: '이웃 효과 {v}% 전이', syn_M: '웨이브 종료 시 +{v} 골드',
+  syn_amp: '증폭: 공속 +{v}%', syn_rel: '전이됨', el_splash: '폭발', el_slow: '감속', el_chain: '연쇄', el_stun: '기절', el_shred: '방어 감소', el_pull: '끌어당김',
+  c_ampwide: '증폭기가 8방향 이웃 모두 강화', c_relayboost: '릴레이 전이 +30%', c_mintcrit: '조폐기 15% 확률 2배 지급',
+  c_luckystar: '럭키 머지 확률 +5%', c_locksmith: '잠긴 타일 1칸 즉시 무료 해금', c_flux: '모든 컨듀잇 시너지 +20%',
+  tag_grid: '그리드', upgLuckyMerge: '럭키 머지 +3% (티어 점프)', upgMarketSlot: '마켓 무료 새로고침 웨이브당 2회',
+  market: '마켓', autoOn: '켜짐', autoOff: '꺼짐', rerollFree: '무료', autoWave: '자동 웨이브', fightWave: '전투 시작', prep: '준비 단계: 배치·쇼핑 후 전투!',
+  unlockTitle: '잠긴 프리즘 타일', unlockDesc: '해금한 외곽 타일은 미니 프리즘: 피해 +15%.', unlockGold: '해금',
+  unlockAd: '해금', unlockAdLater: '광고 해금: 웨이브 사이에 가능', unlockAdLeft: '이번 판 광고 해금 {n}회 남음', lockedTip: '잠긴 타일: 눌러서 해금',
+  noSpace: '빈 칸이 없어요!', supplyDrop: '보급 상자', blueprints: '청사진', bpDesc: '중복 카드로 타워를 영구 강화: 레벨당 능력치 +6%. Lv.5·Lv.10에 광채.',
+  bpUp: '레벨 업', bpChest: '청사진 상자! 카드 +{n}', bpCards: '카드', claim1: '1배 받기', doubleBp: '샤드·청사진 2배', bpRun: '이번 판 청사진',
+  lucky: '럭키 머지!', tileBonus: '해금 타일: 피해 +15%', missionBp: '청사진 카드 +2',
 };
 export const DICTS: Record<Lang, Dict> = { en: EN, ko: KO };
 let cur: Lang = 'en';

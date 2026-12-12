@@ -1,5 +1,29 @@
 # QA checklist: what was actually run
 
+## v1.3.0 (Iron Grid) — run on 2026-12-12 (KST), Windows 11, headless Chromium (Playwright 1.57), against `dist/`
+
+**Automated e2e (`npm test`): 41/41 passed** (32 earlier checks + 9 new). Test contexts are now pinned to `locale: 'en-US'`: on a Korean-locale machine the four text-based v1.0–v1.2 checks otherwise read the (correct) Korean UI and fail.
+
+| # | v1.3 check | Result |
+|---|---|---|
+| 33 | Market: 3 slots; a buy places the unit, charges the live price and raises the summon price; sold slot; free reroll then gold reroll at 15 + 3×wave; refresh + free reroll back at wave clear | PASS |
+| 34 | Conduits: AMP★1 cuts the neighbor's interval by 1.2×; REL gives Red the Blue slow (35%) and Blue the Red splash; a Red shot applies the relayed slow; MNT★1 with two ★3 neighbors pays 16 | PASS |
+| 35 | REL safety: three adjacent relays + 6 elemental towers. Modules get no relay, towers get ≤5 effects, 120 updates cause 0 recomputes, 600 recomputes < 400 ms | PASS |
+| 36 | Locked tiles: Ring locks 0/4/20/24; 30 summons never land there; no drag onto them; a tap opens the sheet (game paused, `gameplayStop`); equal-size buttons; unlock 80 → next 160; +15% damage | PASS |
+| 37 | Rewarded unlock: absent during combat; between waves the button has a video icon + `Ad` badge; 2 rewarded unlocks, then gold only | PASS |
+| 38 | Basic Launch (`?adfail=1`): market ad reroll still granted on no-fill → `adsDown`; market / break-bar / unlock ad buttons withdrawn; gold reroll still works | PASS |
+| 39 | Save v2 → v3: shards, upgrades, runs, maps, last map, missions, daily streak, hints and settings kept; 11 blueprints at Lv.1; `autoWave` defaults ON; re-read after reload | PASS |
+| 40 | AUTO-WAVE: wave 1 → 2 automatic; toggle OFF is saved; break after wave 2 holds 4 s+ with FIGHT WAVE; tapping it starts wave 3; ON again resumes the countdown | PASS |
+| 41 | Lucky Merge (luckyMerge 5): ~15% over 400 merges, identical for the same seed, 0% without it; blueprint level-up (2 cards + 15 shards); next run gets +6%; game over x2 doubles the run's cards; x2 / Claim 1× share one size and font | PASS |
+
+**Build:** `npm run build` → 10 files, 646.5 KB (zip 532.2 KB) ≤ 1.5 MB / 1,500 files. Font re-subset with `npm run font` (81 KB, every new Korean glyph).
+
+**Balance (`npm run balance`, 24 seeds):** fresh/good average wave 28.3 (v1.2: 24.3), 83% of runs end in waves 20–40; gold banked at wave 20 is 50–80 in every profile (no inflation, no wall); maxed/good 39.3 (10/24 runs pass 40: full meta incl. luckyMerge 5). `NOGRID=1` reproduces v1.2-style play for comparison.
+
+---
+
+## v1.1.0
+
 v1.1.0 run on 2026-12-11 (KST) against the production build (`npm run build` → `dist/`) in headless Chromium (Playwright 1.57, linux-arm64) and with a Node balance bot. Raw results: `tests/e2e-report.json`, `tests/balance-report.json`.
 
 **Automated e2e (`npm test`): 24/24 passed** (run in 5 chunks with `ONLY=` because of a 2-minute command limit in the build sandbox; all against the same final `dist/`)

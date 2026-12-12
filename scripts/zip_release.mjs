@@ -3,11 +3,12 @@
 import { mkdirSync, rmSync, statSync, readdirSync, readFileSync } from 'fs';
 import { execFileSync } from 'child_process';
 import { join } from 'path';
+import { findPython } from './py.mjs';
 const pkg = JSON.parse(readFileSync('package.json', 'utf8'));
 mkdirSync('release', { recursive: true });
 const out = join('release', `chroma-frontier-web-v${pkg.version}.zip`);
 rmSync(out, { force: true });
-execFileSync('python3', ['-c', `
+execFileSync(findPython(), ['-c', `
 import os, sys, zipfile
 out = sys.argv[1]
 with zipfile.ZipFile(out, 'w', zipfile.ZIP_DEFLATED, compresslevel=9) as z:

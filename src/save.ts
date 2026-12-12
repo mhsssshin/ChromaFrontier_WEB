@@ -1,15 +1,18 @@
 import { SDK } from './sdk';
+import { BLUEPRINTS, BP_MAX } from './data';
 
 // Same key as v1.0 so existing progress (on CrazyGames: SDK.data, synced to the account) is kept;
 // the version field drives the migration.
 const KEY = 'chromaFrontier.save.v1';
 
 export interface DailyState { date: string; best: number; claimed: boolean; streak: number; last: string }
+export interface Blueprint { lv: number; cards: number }
+export const SAVE_VERSION = 3;
 export interface SaveData {
-  v: 2;
+  v: 3;
   shards: number;
   upg: Record<string, number>;
-  settings: { music: boolean; sfx: boolean; lang: '' | 'en' | 'ko' };
+  settings: { music: boolean; sfx: boolean; lang: '' | 'en' | 'ko'; autoWave: boolean };
   tutorialDone: boolean;
   best: number;
   runs: number;
@@ -20,12 +23,20 @@ export interface SaveData {
   missions: string[];           // completed mission ids
   daily: DailyState;
   hints: Record<string, boolean>;
+  // v3 (game v1.3): blueprint cards per tower / support module
+  blueprints: Record<string, Blueprint>;
+}
+function defaultBlueprints(): Record<string, Blueprint> {
+  const o: Record<string, Blueprint> = {};
+  for (const c of BLUEPRINTS) o[c] = { lv: 1, cards: 0 };
+  return o;
 }
 
 export function defaultSave(): SaveData {
   return {
-    v: 2, shards: 0, upg: {}, settings: { music: true, sfx: true, lang: '' }, tutorialDone: false, best: 0, runs: 0, totalShards: 0,
+    v: 3, shards: 0, upg: {}, settings: { music: true, sfx: true, lang: '', autoWave: true }, tutorialDone: false, best: 0, runs: 0, totalShards: 0,
     maps: {}, lastMap: 'ring', missions: [], daily: { date: '', best: 0, claimed: false, streak: 0, last: '' }, hints: {},
+    blueprints: defaultBlueprints(),
   };
 }
 
@@ -33,7 +44,7 @@ export let save: SaveData = defaultSave();
 
 const num = (x: unknown, d = 0) => (typeof x === 'number' && isFinite(x) && x >= 0 ? x : d);
 
-/** Accepts any older/partial/corrupt save and returns a valid v2 save without losing progress. */
+/** Accepts any older/partial/corrupt save (v1, v2, v3) and returns a valid v3 save without losing progress. */
 export function migrate(d: Record<string, unknown> | null): SaveData {
   const base = defaultSave();
   if (!d || typeof d !== 'object') return base;
@@ -48,7 +59,17 @@ export function migrate(d: Record<string, unknown> | null): SaveData {
     missions: Array.isArray(d.missions) ? (d.missions as unknown[]).filter(x => typeof x === 'string') as string[] : [],
     daily: { ...base.daily, ...((d.daily as object) || {}) },
     hints: { ...((d.hints as Record<string, boolean>) || {}) },
+    blueprints: defaultBlueprints(),
   };
+  if (typeof out.settings.autoWave !== 'boolean') out.settings.autoWave = true;
+  // v2 -> v3: everything above is kept as is; blueprints start at Lv.1 with no cards
+  const bp = d.blueprints as Record<string, Partial<Blueprint>> | undefined;
+  if (bp && typeof bp === 'object') {
+    for (const c of BLUEPRINTS) {
+      const b = bp[c];
+      if (b && typeof b === 'object') out.blueprints[c] = { lv: Math.max(1, Math.min(BP_MAX, Math.floor(num(b.lv, 1)) || 1)), cards: Math.floor(num(b.cards)) };
+    }
+  }
   for (const k of Object.keys(out.upg)) out.upg[k] = num(out.upg[k]);
   // v1 -> v2: the single best wave was earned on the original map
   if (!d.v || d.v === 1) {
@@ -57,7 +78,7 @@ export function migrate(d: Record<string, unknown> | null): SaveData {
     if (out.tutorialDone) out.hints.v11 = false;
   }
   for (const k of Object.keys(out.maps)) out.maps[k] = { best: num(out.maps[k]?.best) };
-  out.v = 2;
+  out.v = 3;
   return out;
 }
 

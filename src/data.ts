@@ -1,24 +1,33 @@
 // Static game data: colors, towers, enemies, recipes, skill cards, meta upgrades.
 
-export type Col = 'R' | 'B' | 'Y' | 'O' | 'G' | 'P' | 'W' | 'K' | 'J';
+// v1.3: A / L / M are the Iron Grid support modules (Chroma Amplifier, Spectrum Relay, Chroma Mint).
+export type Col = 'R' | 'B' | 'Y' | 'O' | 'G' | 'P' | 'W' | 'K' | 'J' | 'A' | 'L' | 'M';
 export const PRIMARY: Col[] = ['R', 'B', 'Y'];
 export const SECONDARY: Col[] = ['O', 'G', 'P'];
 export const ULTIMATE: Col[] = ['W', 'K'];
+export const SUPPORTS: Col[] = ['A', 'L', 'M'];
 export const MAX_TIER = 5;
 
 export const HEX: Record<Col, string> = {
   R: '#ff4b4b', B: '#3c8cff', Y: '#ffd23c', O: '#ff9630', G: '#36d36a', P: '#a65cff',
-  W: '#f2f6ff', K: '#5a2a8c', J: '#ff7ad9',
+  W: '#f2f6ff', K: '#5a2a8c', J: '#ff7ad9', A: '#ff8a3c', L: '#5ff0ff', M: '#ffd84a',
 };
 /** sprite key in units atlas */
 export const SPRITE: Record<Col, string> = {
   R: 'red', B: 'blue', Y: 'yellow', O: 'orange', G: 'green', P: 'purple', W: 'white', K: 'black', J: 'white',
+  A: 'white', L: 'white', M: 'white', // supports are drawn procedurally (see render.ts drawSupport)
 };
 export const UNIT_ORDER = ['red', 'blue', 'yellow', 'orange', 'green', 'purple', 'white', 'black', 'grey'];
 
 export function isPrimary(c: Col) { return c === 'R' || c === 'B' || c === 'Y'; }
 export function isSecondary(c: Col) { return c === 'O' || c === 'G' || c === 'P'; }
 export function isUltimate(c: Col) { return c === 'W' || c === 'K'; }
+export function isSupport(c: Col) { return c === 'A' || c === 'L' || c === 'M'; }
+/** towers that shoot (everything except the Joker and the support modules) */
+export function isAttacker(c: Col) { return c !== 'J' && !isSupport(c); }
+/** element tags a Spectrum Relay can copy (1 hop, attack towers R/B/Y/O/G/P only) */
+export type Elem = 'splash' | 'slow' | 'chain' | 'stun' | 'shred' | 'pull';
+export const ELEM: Partial<Record<Col, Elem>> = { R: 'splash', B: 'slow', Y: 'chain', O: 'stun', G: 'shred', P: 'pull' };
 
 /** components of a color (for prism rules) */
 export const PARTS: Partial<Record<Col, Col[]>> = { O: ['R', 'Y'], G: ['B', 'Y'], P: ['R', 'B'] };
@@ -47,11 +56,14 @@ export function mergeResult(a: Col, at: number, b: Col, bt: number): MergeResult
     const c = a === 'J' ? b : a;
     const t = a === 'J' ? bt : at;
     if (t < MAX_TIER) return { col: c, tier: t + 1, kind: 'joker' };
+    if (isSupport(c)) return null;
     if (isPrimary(c)) return { col: 'W', tier: MAX_TIER, kind: 'prism' };
     if (isSecondary(c)) return { col: 'K', tier: MAX_TIER, kind: 'prism' };
     return null;
   }
   if (at !== bt) return null;
+  // support modules only merge with the same module of the same tier (★1 -> ★5)
+  if (isSupport(a) || isSupport(b)) return a === b && at < MAX_TIER ? { col: a, tier: at + 1, kind: 'tier' } : null;
   if (a === b) {
     if (at < MAX_TIER) return { col: a, tier: at + 1, kind: 'tier' };
     // two max-tier towers collapse into an ultimate
@@ -77,7 +89,26 @@ export const TOWER: Record<Col, TowerDef> = {
   W: { dmg: 26, interval: 2.4, range: 99 },    // map-wide laser + adjacent haste aura
   K: { dmg: 70, interval: 1.15, range: 3.8 },  // execute / % boss damage
   J: { dmg: 0, interval: 9, range: 0 },
+  A: { dmg: 0, interval: 9, range: 0 },
+  L: { dmg: 0, interval: 9, range: 0 },
+  M: { dmg: 0, interval: 9, range: 0 },
 };
+
+// ---------- v1.3 Iron Grid: support modules (adjacent 4-way conduit synergies) ----------
+export interface SupportDef { id: string; code: 'AMP' | 'REL' | 'MNT'; tiers: number[] }
+export const SUPPORT: Record<'A' | 'L' | 'M', SupportDef> = {
+  /** attack speed bonus for adjacent towers (+ 2x Chroma tint speed) */
+  A: { id: 'amp', code: 'AMP', tiers: [0.20, 0.28, 0.38, 0.50, 0.65] },
+  /** share of a neighbor's element effect copied onto the other adjacent towers' attacks */
+  L: { id: 'rel', code: 'REL', tiers: [0.35, 0.45, 0.55, 0.65, 0.75] },
+  /** wave-end gold (+15% per adjacent ★3+ tower) */
+  M: { id: 'mnt', code: 'MNT', tiers: [12, 20, 32, 45, 60] },
+};
+/** gold to open the run's 1st / 2nd / 3rd / 4th locked prism tile */
+export const UNLOCK_COSTS = [80, 160, 280, 400];
+/** an unlocked outer tile is a mini prism: +15% damage */
+export const UNLOCK_BONUS = 0.15;
+export const AD_UNLOCKS_PER_RUN = 2;
 export const TIER_DMG = 2.25;      // damage multiplier per tier
 export const TIER_RATE = 0.93;     // interval multiplier per tier
 export const TIER_RANGE = 0.12;    // +range per tier
@@ -114,7 +145,7 @@ export const WEAK_MUL = 2.0;
 export const RESIST_MUL = 0.5;
 
 // ---------- Skill cards (picked after every boss) ----------
-export type CardTag = 'burn' | 'chain' | 'frost' | 'gold' | 'prism' | 'power';
+export type CardTag = 'burn' | 'chain' | 'frost' | 'gold' | 'prism' | 'power' | 'grid';
 export interface CardDef { id: string; icon: Col | 'gold' | 'core' | 'all'; max: number; rarity: 0 | 1 | 2; tag: CardTag }
 export const CARDS: CardDef[] = [
   // Burn (Red) archetype
@@ -154,8 +185,15 @@ export const CARDS: CardDef[] = [
   { id: 'fortify', icon: 'core', max: 5, rarity: 0, tag: 'power' }, // +6 max core & heal 6
   { id: 'crit', icon: 'all', max: 3, rarity: 1, tag: 'power' },     // 10% crit x2.5
   { id: 'scope', icon: 'all', max: 3, rarity: 0, tag: 'power' },    // +12% range
+  // v1.3 Iron Grid synergies
+  { id: 'ampwide', icon: 'A', max: 1, rarity: 2, tag: 'grid' },     // AMP reaches all 8 neighbors
+  { id: 'relayboost', icon: 'L', max: 2, rarity: 1, tag: 'grid' },  // REL transfer +30%
+  { id: 'mintcrit', icon: 'M', max: 3, rarity: 1, tag: 'grid' },    // MNT: 15% chance per level to pay out x2
+  { id: 'luckystar', icon: 'all', max: 3, rarity: 1, tag: 'grid' }, // Lucky Merge +5%
+  { id: 'locksmith', icon: 'all', max: 3, rarity: 0, tag: 'grid' }, // unlock a locked tile now, free
+  { id: 'flux', icon: 'all', max: 2, rarity: 1, tag: 'grid' },      // all conduit synergies +20%
 ];
-export const TAG_COLOR: Record<CardTag, string> = { burn: '#ff6b4b', frost: '#5aa8ff', chain: '#ffd23c', prism: '#e08cff', gold: '#ffcf3a', power: '#9ff0c0' };
+export const TAG_COLOR: Record<CardTag, string> = { burn: '#ff6b4b', frost: '#5aa8ff', chain: '#ffd23c', prism: '#e08cff', gold: '#ffcf3a', power: '#9ff0c0', grid: '#7fe9ff' };
 
 // ---------- Maps ----------
 export interface MapDef {
@@ -170,22 +208,24 @@ export interface MapDef {
   hp: number;             // enemy HP multiplier
   shard: number;          // shard multiplier
   unlock: { map: string; wave: number } | null;
+  /** v1.3: outer cells that start locked (open with gold / a rewarded ad during the run) */
+  locked: number[];
 }
 export const MAPS: MapDef[] = [
   {
     id: 'ring', paths: [[[0.5, 7.35], [0.5, 0.5], [6.5, 0.5], [6.5, 6.75]]], split: [1],
-    blocked: [], boost: [7, 17], start: [11, 13], hp: 1, shard: 1, unlock: null,
+    blocked: [], boost: [7, 17], start: [11, 13], hp: 1, shard: 1, unlock: null, locked: [0, 4, 20, 24],
   },
   {
     id: 'cross', paths: [[[0.5, 7.35], [0.5, 0.5], [3.5, 0.5], [3.5, 3.5], [6.5, 3.5], [6.5, 6.75]]], split: [1],
-    blocked: [2, 7, 12, 13, 14], boost: [6, 18], start: [15, 17], hp: 1.4, shard: 1.25, unlock: { map: 'ring', wave: 10 },
+    blocked: [2, 7, 12, 13, 14], boost: [6, 18], start: [15, 17], hp: 1.4, shard: 1.25, unlock: { map: 'ring', wave: 10 }, locked: [0, 20, 24],
   },
   {
     id: 'twin', paths: [
       [[0.5, 7.35], [0.5, 3.5], [6.5, 3.5], [6.5, 6.75]],
       [[0.15, 0.5], [6.5, 0.5], [6.5, 3.5], [6.5, 6.75]],
     ], split: [0.55, 0.45],
-    blocked: [10, 11, 12, 13, 14], boost: [2, 22], start: [16, 18], hp: 1.1, shard: 1.5, unlock: { map: 'cross', wave: 12 },
+    blocked: [10, 11, 12, 13, 14], boost: [2, 22], start: [16, 18], hp: 1.1, shard: 1.5, unlock: { map: 'cross', wave: 12 }, locked: [0, 4, 24],
   },
 ];
 export function mapById(id: string) { return MAPS.find(m => m.id === id) || MAPS[0]; }
@@ -236,5 +276,16 @@ export const UPGRADES: UpgDef[] = [
   { id: 'headstart', max: 3, base: 60, growth: 2.0 }, // +1 starting tower
   { id: 'starter', max: 1, base: 150, growth: 1 },    // extra skill pick after wave 2
   { id: 'overdrive', max: 1, base: 400, growth: 1 },  // unlock 2x speed permanently
+  { id: 'luckyMerge', max: 5, base: 60, growth: 1.6 }, // v1.3: +3% chance a merge jumps one extra tier
+  { id: 'marketSlot', max: 1, base: 300, growth: 1 },  // v1.3: 2 free market rerolls per wave
 ];
 export function upgCost(u: UpgDef, lvl: number) { return Math.round(u.base * Math.pow(u.growth, lvl)); }
+
+// ---------- v1.3 Blueprints (long-term meta: 8 towers + 3 supports) ----------
+export const BLUEPRINTS: Col[] = ['R', 'B', 'Y', 'O', 'G', 'P', 'W', 'K', 'A', 'L', 'M'];
+export const BP_MAX = 10;
+/** +6% base stats per blueprint level above 1 */
+export const BP_STEP = 0.06;
+/** duplicate cards needed to go from level n to n+1 (index n-1) */
+export const BP_CARDS = [2, 3, 5, 8, 12, 16, 22, 30, 40];
+export function bpShardCost(lv: number) { return 15 * lv; }

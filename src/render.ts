@@ -1,6 +1,6 @@
 // Canvas 2D renderer: board, towers, enemies (greyscale -> tinted by hit color), effects, juice.
 import { Game, Ev, cellCenter, COLS, ROWS, WORLD_W, WORLD_H, PathInfo, posOn, Enemy } from './sim';
-import { Col, HEX, SPRITE, ENEMY, EnemyKind, ENEMY_KINDS, mergeResult, COMPLEMENT, Aff } from './data';
+import { Col, HEX, SPRITE, ENEMY, EnemyKind, ENEMY_KINDS, mergeResult, COMPLEMENT, Aff, isSupport, isAttacker, SUPPORT } from './data';
 import { IMG, FX_ROWS, FX_SIZE, UNIT_W, UNIT_H, unitIndex } from './assets';
 
 interface Particle { x: number; y: number; vx: number; vy: number; life: number; max: number; col: string; size: number; g: number }
@@ -43,7 +43,7 @@ export class Renderer {
   enemySpr: Record<string, HTMLCanvasElement> = {};
   paths: PathInfo[] = [];
   /** localized short labels for weakness / resistance pop-ups */
-  labels = { weak: 'WEAK!', resist: 'RESIST', shift: 'SHIFT!', shield: 'SHIELD UP', summon: 'SUMMONS!' };
+  labels = { weak: 'WEAK!', resist: 'RESIST', shift: 'SHIFT!', shield: 'SHIELD UP', summon: 'SUMMONS!', lucky: 'LUCKY MERGE!' };
 
   constructor(cv: HTMLCanvasElement) {
     this.cv = cv;
@@ -222,6 +222,40 @@ export class Renderer {
         { const [x, y] = this.corePos(); this.anim('ring', x, y, 5, 0.7); }
         break;
       case 'gold': break;
+      case 'lucky': {
+        // golden shock wave: the merge jumped one extra tier
+        const [x, y] = cellCenter(ev.idx);
+        this.anim('ring', x, y, 4.2, 0.7);
+        this.anim('holy', x, y, 2.2, 0.5);
+        this.burst(x, y, '#ffd84a', 46, 5.5);
+        this.burst(x, y, '#fff6c0', 18, 3);
+        this.flash('#ffe9a0', 0.4); this.shake(7);
+        this.banner(this.labels.lucky, '#ffd84a', 0.8, 1.3, '#ff9a2a');
+        break;
+      }
+      case 'unlock': {
+        const [x, y] = cellCenter(ev.idx);
+        this.anim('ring', x, y, 2.6, 0.5);
+        this.anim('sparkle', x, y, 1.6, 0.5);
+        this.burst(x, y, '#ffe9a0', 28, 3.5);
+        this.burst(x, y, '#7fe9ff', 14, 2.5);
+        this.shake(4);
+        break;
+      }
+      case 'mint': {
+        const [x, y] = cellCenter(ev.idx);
+        this.text(x, y - 0.55, `+${ev.v}`, '#ffd84a', 0.46, 1.2, '#a86b00');
+        this.burst(x, y - 0.1, '#ffd84a', 12, 2.6);
+        break;
+      }
+      case 'buy': {
+        const [x, y] = cellCenter(ev.idx);
+        this.anim('sparkle', x, y, 1.4, 0.4);
+        this.anim('ring', x, y, 1.4, 0.35);
+        this.burst(x, y, HEX[ev.col], 12, 2.4);
+        break;
+      }
+      case 'reroll': break;
     }
     void game;
   }
@@ -369,6 +403,11 @@ export class Renderer {
       g.globalAlpha = 1;
     }
 
+    // v1.3 locked prism tiles (live, so unlocking needs no background rebuild) and unlocked bonus tiles
+    this.drawLockedTiles(game);
+    // v1.3 conduit beams between support modules and the towers they feed
+    this.drawConduits(game, vs);
+
     // Prism tiles shimmer
     for (const i of game.map.boost) {
       const [x, y] = cellCenter(i);
@@ -435,8 +474,12 @@ export class Renderer {
           g.globalAlpha = pulse; g.stroke(); g.globalAlpha = 1;
         } else if (i === vs.drag.over) {
           rr(g, this.wx(x - 0.48), this.wy(y - 0.48), cs * 0.96, cs * 0.96, cs * 0.18);
-          g.lineWidth = 2; g.strokeStyle = '#ffffff66'; g.stroke();
+          g.lineWidth = 2; g.strokeStyle = game.locked[i] || game.blocked[i] ? '#ff6b6b88' : '#ffffff66'; g.stroke();
         }
+      }
+      if (a && vs.drag.over >= 0 && vs.drag.over !== vs.drag.from && !game.locked[vs.drag.over] && !game.blocked[vs.drag.over]) {
+        const b = game.grid[vs.drag.over];
+        if (!b || !mergeResult(a.col, a.tier, b.col, b.tier)) this.drawSynergyPreview(game, a.col, a.tier, vs.drag.from, vs.drag.over);
       }
     }
 
@@ -451,7 +494,7 @@ export class Renderer {
       const [x, y] = cellCenter(i);
       const bornK = Math.min(1, (game.time - u.born) / 0.25);
       const pop = bornK < 1 ? 0.6 + 0.4 * easeOutBack(bornK) : 1;
-      this.drawUnit(u.col, u.tier, this.wx(x), this.wy(y), cs * pop, u.kick, u.flash, u.id, game.hasteAura[i] > 0);
+      this.drawUnit(u.col, u.tier, this.wx(x), this.wy(y), cs * pop, u.kick, u.flash, u.id, game.hasteAura[i] > 0, u.col === 'J' ? 1 : game.bpLv(u.col));
     }
 
     // projectiles
@@ -538,6 +581,13 @@ export class Renderer {
           g.globalAlpha = 0.85;
           this.drawUnit(res.col, res.tier, x + cs * 0.55, y - cs * 0.55, cs * 0.55, 0, 0.6, 0);
           g.globalAlpha = 1;
+          // v1.3 merge / fusion preview label: "R + Y → O", "★2 + ★2 → ★3"
+          const code = (c: Col) => isSupport(c) ? SUPPORT[c as 'A' | 'L' | 'M'].code : c === 'J' ? '◆' : c;
+          const lbl = res.kind === 'tier' || u.col === b.col
+            ? `★${u.tier} + ★${b.tier} → ★${res.tier}`
+            : `${code(u.col)}${u.col === 'J' ? '' : '★' + u.tier} + ${code(b.col)}${b.col === 'J' ? '' : '★' + b.tier} → ${code(res.col)}★${res.tier}`;
+          g.textAlign = 'center'; g.textBaseline = 'middle';
+          this.outlinedText(lbl, x, y - cs * 1.08, cs * 0.3, res.col === 'W' || res.col === 'J' || res.col === 'K' ? '#ffffff' : HEX[res.col]);
         }
       }
     }
@@ -616,8 +666,33 @@ export class Renderer {
     this.g.drawImage(IMG.finger, x - s * 0.3, y - s * 0.05, s, s);
   }
 
-  drawUnit(col: Col, tier: number, x: number, y: number, size: number, kick: number, flash: number, id: number, hasted = false) {
+  drawUnit(col: Col, tier: number, x: number, y: number, size: number, kick: number, flash: number, id: number, hasted = false, bp = 1) {
     const g = this.g;
+    // v1.3 blueprint glow: Lv.5 a golden halo, Lv.10 a rotating prism halo
+    if (bp >= 5) {
+      g.save(); g.translate(x, y); g.rotate(this.t * (bp >= 10 ? 1.6 : 0.8));
+      g.lineWidth = Math.max(2, size * 0.045);
+      if (bp >= 10) {
+        const cols = ['#ff4b4b', '#ff9630', '#ffd23c', '#36d36a', '#3c8cff', '#a65cff'];
+        cols.forEach((c, i) => { g.beginPath(); g.strokeStyle = c; g.arc(0, 0, size * 0.5, i * Math.PI / 3, (i + 0.8) * Math.PI / 3); g.stroke(); });
+      } else {
+        g.setLineDash([size * 0.12, size * 0.09]); g.strokeStyle = '#ffd84acc';
+        g.beginPath(); g.arc(0, 0, size * 0.49, 0, 7); g.stroke(); g.setLineDash([]);
+      }
+      g.restore();
+    }
+    if (isSupport(col)) {
+      const bob = Math.sin(this.t * 3 + id) * size * 0.02;
+      if (hasted) { g.beginPath(); g.arc(x, y + size * 0.3, size * 0.32, 0, 7); g.strokeStyle = '#fffbe088'; g.lineWidth = 2; g.stroke(); }
+      drawSupport(g, col, tier, x, y + bob, size * (1 - kick * 0.05), this.t + id * 0.37);
+      if (flash > 0) {
+        g.globalAlpha = flash * 0.6; g.fillStyle = '#ffffff';
+        g.beginPath(); g.arc(x, y + bob, size * 0.38, 0, 7); g.fill(); g.globalAlpha = 1;
+      }
+      const ps = size * 0.15, total = tier * ps * 1.15;
+      for (let i = 0; i < tier; i++) star(g, x - total / 2 + ps * 0.575 + i * ps * 1.15, y + size * 0.37, ps * 0.6, tier >= 5 ? '#ff7ad9' : '#ffd84a');
+      return;
+    }
     const key = SPRITE[col];
     const idx = unitIndex(key);
     const bob = Math.sin(this.t * 3 + id) * size * 0.025;
@@ -653,6 +728,95 @@ export class Renderer {
       const ps = size * 0.15, total = tier * ps * 1.15;
       for (let i = 0; i < tier; i++) star(g, x - total / 2 + ps * 0.575 + i * ps * 1.15, y + size * 0.37, ps * 0.6, tier >= 5 ? '#ff7ad9' : '#ffd84a');
     }
+  }
+
+  /** v1.3 locked outer tiles: dimmed slab + padlock + gold price; unlocked ones get a small prism mark */
+  drawLockedTiles(game: Game) {
+    const g = this.g, cs = this.cs;
+    const cost = game.unlockCost();
+    for (let i = 0; i < game.grid.length; i++) {
+      if (game.bonusTile[i]) {
+        const [x, y] = cellCenter(i);
+        const k = 0.55 + 0.25 * Math.sin(this.t * 2.5 + i);
+        g.globalAlpha = k; g.lineWidth = Math.max(1.5, cs * 0.035); g.strokeStyle = '#7fe9ff';
+        rr(g, this.wx(x - 0.44), this.wy(y - 0.44), cs * 0.88, cs * 0.88, cs * 0.15); g.stroke();
+        g.globalAlpha = 1;
+        const dx = this.wx(x - 0.3), dy = this.wy(y - 0.3), ds = cs * 0.08;
+        g.beginPath(); g.moveTo(dx, dy - ds); g.lineTo(dx + ds * 0.75, dy); g.lineTo(dx, dy + ds); g.lineTo(dx - ds * 0.75, dy); g.closePath();
+        g.fillStyle = '#bff7ff'; g.fill();
+        continue;
+      }
+      if (!game.locked[i]) continue;
+      const [x, y] = cellCenter(i);
+      g.save();
+      rr(g, this.wx(x - 0.46), this.wy(y - 0.46), cs * 0.92, cs * 0.92, cs * 0.16);
+      g.globalAlpha = 0.34; g.fillStyle = '#16142c'; g.fill();
+      g.globalAlpha = 0.7; g.setLineDash([cs * 0.08, cs * 0.06]); g.lineWidth = Math.max(1.5, cs * 0.03); g.strokeStyle = '#9aa0d0'; g.stroke(); g.setLineDash([]);
+      g.globalAlpha = 1;
+      // padlock
+      const lx = this.wx(x), ly = this.wy(y - 0.08), w = cs * 0.3, h = cs * 0.22;
+      g.beginPath(); g.arc(lx, ly - h * 0.4, w * 0.32, Math.PI, 0); g.lineWidth = Math.max(2, cs * 0.05); g.strokeStyle = '#d8dcf5'; g.stroke();
+      rr(g, lx - w / 2, ly - h * 0.4, w, h, cs * 0.04); g.fillStyle = '#d8dcf5'; g.fill();
+      g.beginPath(); g.arc(lx, ly - h * 0.4 + h * 0.45, cs * 0.025, 0, 7); g.fillStyle = '#3d4166'; g.fill();
+      // price
+      g.font = `${Math.round(cs * 0.2)}px Jua, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle';
+      g.lineWidth = Math.max(2, cs * 0.04); g.strokeStyle = '#1a1530';
+      g.strokeText(String(cost), this.wx(x), this.wy(y + 0.27)); g.fillStyle = '#ffd84a'; g.fillText(String(cost), this.wx(x), this.wy(y + 0.27));
+      g.restore();
+    }
+  }
+  /** animated energy beams along every conduit (support module -> fed tower) */
+  drawConduits(game: Game, vs: ViewState) {
+    if (!game.conduits.length) return;
+    const g = this.g, cs = this.cs;
+    g.save(); g.lineCap = 'round';
+    for (const c of game.conduits) {
+      if (vs.drag && (vs.drag.from === c.a || vs.drag.from === c.b)) continue;
+      const [ax, ay] = cellCenter(c.a), [bx, by] = cellCenter(c.b);
+      this.beam(ax, ay, bx, by, HEX[c.col], 1);
+    }
+    g.restore();
+    void cs;
+  }
+  private beam(ax: number, ay: number, bx: number, by: number, col: string, alpha: number, dashed = false) {
+    const g = this.g, cs = this.cs;
+    const x1 = this.wx(ax), y1 = this.wy(ay), x2 = this.wx(bx), y2 = this.wy(by);
+    const pulse = 0.6 + 0.4 * Math.sin(this.t * 6 + ax * 3 + by * 2);
+    if (dashed) { g.setLineDash([cs * 0.1, cs * 0.08]); g.lineDashOffset = -this.t * cs * 0.6; }
+    g.globalAlpha = 0.28 * alpha * pulse; g.strokeStyle = col; g.lineWidth = cs * 0.16;
+    g.beginPath(); g.moveTo(x1, y1); g.lineTo(x2, y2); g.stroke();
+    g.globalAlpha = 0.85 * alpha; g.lineWidth = Math.max(1.5, cs * 0.04); g.strokeStyle = '#ffffff';
+    g.beginPath(); g.moveTo(x1, y1); g.lineTo(x2, y2); g.stroke();
+    g.setLineDash([]);
+    // energy motes flowing from the module to the tower
+    for (let k = 0; k < 2; k++) {
+      const f = (this.t * 1.3 + k * 0.5 + (ax + ay) * 0.17) % 1;
+      g.globalAlpha = alpha * (1 - Math.abs(f - 0.5));
+      g.fillStyle = col;
+      g.beginPath(); g.arc(x1 + (x2 - x1) * f, y1 + (y2 - y1) * f, cs * 0.07, 0, 7); g.fill();
+    }
+    g.globalAlpha = 1;
+  }
+  /** dragging over a free tile / swap: dashed preview of the conduits the unit would join there */
+  drawSynergyPreview(game: Game, col: Col, tier: number, from: number, to: number) {
+    const at = (j: number) => j === from ? (game.grid[to] || null) : j === to ? null : game.grid[j];
+    if (isSupport(col)) {
+      for (const j of game.neighbors(to, col === 'A' && game.lvl('ampwide') > 0)) {
+        const o = at(j);
+        if (o && isAttacker(o.col)) { const [ax, ay] = cellCenter(to), [bx, by] = cellCenter(j); this.beam(ax, ay, bx, by, HEX[col], 0.9, true); }
+      }
+    } else if (isAttacker(col)) {
+      for (const j of game.neighbors(to, true)) {
+        const o = at(j);
+        if (!o || !isSupport(o.col)) continue;
+        const c = j % COLS, r = Math.floor(j / COLS), tc = to % COLS, tr = Math.floor(to / COLS);
+        const diag = c !== tc && r !== tr;
+        if (diag && !(o.col === 'A' && game.lvl('ampwide') > 0)) continue;
+        const [ax, ay] = cellCenter(j), [bx, by] = cellCenter(to);
+        this.beam(ax, ay, bx, by, HEX[o.col], 0.9, true);
+      }
+    }
+    void tier;
   }
 
   drawEnemy(e: Enemy) {
@@ -801,6 +965,72 @@ export class Renderer {
     g.beginPath(); g.arc(x, y - cs * 0.1, cs * 0.58, Math.PI * 0.75, Math.PI * (0.75 + 1.5 * k));
     g.strokeStyle = k > 0.5 ? '#6dffb0' : k > 0.25 ? '#ffd23c' : '#ff4b4b'; g.stroke();
   }
+}
+
+// ---------------- v1.3 support modules (procedural, original art) ----------------
+/** AMP: orange core with a lightning bolt; REL: cyan prism with relay arrows; MNT: gold coin press */
+export function drawSupport(g: CanvasRenderingContext2D, col: Col, tier: number, x: number, y: number, size: number, t: number) {
+  const s = size * (0.72 + 0.04 * tier);
+  const c = HEX[col];
+  g.save();
+  g.translate(x, y - s * 0.08);
+  // glow
+  const rg = g.createRadialGradient(0, 0, 0, 0, 0, s * 0.62);
+  rg.addColorStop(0, hexA(c, 0.45 + 0.15 * Math.sin(t * 4))); rg.addColorStop(1, hexA(c, 0));
+  g.fillStyle = rg; g.beginPath(); g.arc(0, 0, s * 0.62, 0, 7); g.fill();
+  // hex plate
+  g.beginPath();
+  for (let i = 0; i < 6; i++) { const a = Math.PI / 6 + i * Math.PI / 3; g.lineTo(Math.cos(a) * s * 0.42, Math.sin(a) * s * 0.42); }
+  g.closePath();
+  const pg = g.createLinearGradient(0, -s * 0.42, 0, s * 0.42);
+  pg.addColorStop(0, '#4a4f7c'); pg.addColorStop(1, '#23264a');
+  g.fillStyle = pg; g.fill();
+  g.lineWidth = Math.max(2, s * 0.06); g.strokeStyle = c; g.stroke();
+  g.lineWidth = Math.max(1, s * 0.025); g.strokeStyle = '#1a1530';
+  g.beginPath();
+  for (let i = 0; i < 6; i++) { const a = Math.PI / 6 + i * Math.PI / 3; g.lineTo(Math.cos(a) * s * 0.47, Math.sin(a) * s * 0.47); }
+  g.closePath(); g.stroke();
+  // rotating ring of tier notches
+  g.save(); g.rotate(t * (col === 'L' ? -1.2 : 0.9));
+  for (let i = 0; i < 6; i++) {
+    const a = i * Math.PI / 3;
+    g.fillStyle = i < tier + 1 ? c : '#ffffff33';
+    g.beginPath(); g.arc(Math.cos(a) * s * 0.33, Math.sin(a) * s * 0.33, s * 0.035, 0, 7); g.fill();
+  }
+  g.restore();
+  // glyph
+  g.lineJoin = 'round';
+  if (col === 'A') {
+    g.beginPath(); g.arc(0, 0, s * 0.22, 0, 7); g.fillStyle = '#ffcf9a'; g.fill();
+    g.beginPath();
+    g.moveTo(s * 0.05, -s * 0.2); g.lineTo(-s * 0.1, s * 0.03); g.lineTo(s * 0.01, s * 0.03); g.lineTo(-s * 0.05, s * 0.21); g.lineTo(s * 0.11, -s * 0.04); g.lineTo(0, -s * 0.04); g.closePath();
+    g.fillStyle = '#c4410e'; g.fill();
+  } else if (col === 'L') {
+    g.beginPath(); g.moveTo(0, -s * 0.24); g.lineTo(s * 0.18, 0); g.lineTo(0, s * 0.24); g.lineTo(-s * 0.18, 0); g.closePath();
+    const dg = g.createLinearGradient(-s * 0.18, -s * 0.24, s * 0.18, s * 0.24);
+    dg.addColorStop(0, '#ffffff'); dg.addColorStop(0.5, '#5ff0ff'); dg.addColorStop(1, '#3c8cff');
+    g.fillStyle = dg; g.fill(); g.lineWidth = Math.max(1, s * 0.03); g.strokeStyle = '#1a1530'; g.stroke();
+    g.strokeStyle = '#ffffff'; g.lineWidth = Math.max(1.2, s * 0.035);
+    for (const sx of [-1, 1]) {
+      g.beginPath(); g.moveTo(sx * s * 0.24, -s * 0.06); g.lineTo(sx * s * 0.32, 0); g.lineTo(sx * s * 0.24, s * 0.06); g.stroke();
+    }
+  } else {
+    g.beginPath(); g.arc(0, 0, s * 0.21, 0, 7); g.fillStyle = '#ffcf3a'; g.fill();
+    g.lineWidth = Math.max(1.2, s * 0.035); g.strokeStyle = '#a86b00'; g.stroke();
+    g.beginPath(); g.arc(0, 0, s * 0.13, 0, 7); g.strokeStyle = '#e09a00'; g.stroke();
+    g.beginPath(); g.moveTo(0, -s * 0.08); g.lineTo(s * 0.06, 0); g.lineTo(0, s * 0.08); g.lineTo(-s * 0.06, 0); g.closePath();
+    g.fillStyle = '#fff6cf'; g.fill();
+  }
+  g.restore();
+}
+const supIconCache: Record<string, string> = {};
+/** a support module as a standalone data URL (DOM icons: market, cards, blueprints) */
+export function supportIconURL(col: Col, size = 96): string {
+  const k = col + size;
+  if (supIconCache[k]) return supIconCache[k];
+  const c = document.createElement('canvas'); c.width = c.height = size;
+  drawSupport(c.getContext('2d')!, col, 2, size / 2, size * 0.55, size * 1.15, 0.3);
+  return (supIconCache[k] = c.toDataURL());
 }
 
 // ---------------- helpers ----------------

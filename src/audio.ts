@@ -3,7 +3,7 @@
 // pad chords, a walking bass line, a pentatonic lead with echo, drums, and a boss layer that
 // switches on with the `intense` flag — plus a normalized SFX mix so merge/fusion/prism hits
 // sit at the same level. Everything still follows the SDK mute setting through master/musicBus.
-type Snd = 'fire' | 'boom' | 'beam' | 'zap' | 'pool' | 'laser' | 'void' | 'merge' | 'fusion' | 'prism' | 'summon' | 'kill'
+type Snd = 'lucky' | 'unlock' | 'reroll' | 'fire' | 'boom' | 'beam' | 'zap' | 'pool' | 'laser' | 'void' | 'merge' | 'fusion' | 'prism' | 'summon' | 'kill'
   | 'coin' | 'core' | 'boss' | 'wave' | 'click' | 'invalid' | 'card' | 'over' | 'revive' | 'execute';
 
 class AudioSys {
@@ -96,7 +96,7 @@ class AudioSys {
     const now = performance.now();
     const gap: Partial<Record<Snd, number>> = { fire: 70, boom: 60, beam: 70, zap: 70, pool: 120, kill: 45, coin: 60, laser: 150, void: 120, execute: 80 };
     if (now - (this.last[name] || 0) < (gap[name] ?? 30)) return;
-    if (this.voices > 46 && !['merge', 'fusion', 'prism', 'boss', 'over', 'wave'].includes(name)) return;
+    if (this.voices > 46 && !['merge', 'fusion', 'prism', 'lucky', 'unlock', 'boss', 'over', 'wave'].includes(name)) return;
     this.last[name] = now;
     const r = 1 + (Math.random() - 0.5) * 0.08;
     // levels are intentionally flat: combat chips stay quiet, the reward sounds (merge/fusion/prism)
@@ -126,6 +126,19 @@ class AudioSys {
         [0, 4, 7, 11, 14, 19].forEach((s, i) => { this.osc('sine', 330 * Math.pow(2, s / 12), 330 * Math.pow(2, s / 12), 0.9, 0.13, i * 0.06); this.osc('triangle', 660 * Math.pow(2, s / 12), 660 * Math.pow(2, s / 12), 0.6, 0.05, i * 0.06); });
         this.osc('sine', 80, 40, 0.6, 0.24);
         this.noise(0.5, 0.06, 5000, 1, 'highpass', 0.1);
+        break;
+      // v1.3: Lucky Merge (rising golden arpeggio + shimmer), tile unlock (latch + chime), market reroll (shuffle)
+      case 'lucky':
+        [0, 4, 7, 12, 16, 19, 24].forEach((s, i) => this.osc('triangle', 523.25 * Math.pow(2, s / 12), 523.25 * Math.pow(2, s / 12), 0.25, 0.13, i * 0.05));
+        this.osc('sine', 2093, 2093, 0.5, 0.05, 0.3);
+        this.noise(0.45, 0.07, 8000, 1, 'highpass', 0.15);
+        break;
+      case 'unlock':
+        this.noise(0.06, 0.18, 2500, 3, 'bandpass'); this.osc('square', 220, 180, 0.06, 0.06);
+        [0, 7, 12].forEach((s, i) => this.osc('sine', 660 * Math.pow(2, s / 12), 660 * Math.pow(2, s / 12), 0.3, 0.11, 0.08 + i * 0.06));
+        break;
+      case 'reroll':
+        for (let i = 0; i < 4; i++) this.osc('triangle', 700 + i * 160, 900 + i * 160, 0.05, 0.06, i * 0.04);
         break;
       case 'summon': this.osc('sine', 520 * r, 980, 0.12, 0.16); this.osc('triangle', 780 * r, 1300, 0.1, 0.06, 0.03); break;
       case 'kill': this.osc('triangle', 660 * r * (1 + Math.random() * 0.3), 200, 0.09, 0.07); break;
