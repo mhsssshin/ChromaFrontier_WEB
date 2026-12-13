@@ -12,6 +12,10 @@ The world has lost its color, and grey invaders are marching on your Prism Core.
 - **Same color, same tier → Tier Up.** Red + Red = a stronger Red. Five tiers per color.
 - **Two different primaries → Color Fusion.** Red + Yellow = Orange (chain explosions that stun), Blue + Yellow = Green (acid that melts armor and spreads), Red + Blue = Purple (a black hole that drags enemies back).
 - **Prism Merge → Ultimates.** A secondary plus its missing primary becomes White Light (a map-wide laser that speeds up nearby towers). Two different secondaries become Black Void (executes weakened enemies and burns a share of a boss's health).
+- **Support modules (Iron Grid).** AMP, REL and MNT never attack. They feed the four towers they touch — faster attacks, a copy of their element on the neighbours' shots, or extra gold every wave — and glowing conduit beams show exactly who they power. Modules merge up to ★5 like towers.
+- **A tactical market.** Three slots above Summon refresh on every wave clear: towers, modules, or a rare slot that merges or fuses straight into your board (or a Prism Joker). One free reroll per wave, then gold or an ad.
+- **Locked prism tiles.** Three or four outer cells per map start locked. Unlock one for 80–400 gold, or with an ad between waves: +15% damage on that tile.
+- **Blueprints.** Cards from boss chests (waves 5/10/15…) and missions permanently level your towers and modules, Lv.1 to Lv.10.
 
 Every invader has a weakness. Many wear a colored crest: they **resist their own color** and take **double damage from the opposite mix** (Red ◀ Green, Blue ◀ Orange, Yellow ◀ Purple). The next wave is previewed between waves, so you decide which colors to build. Bubbles carry shields that lightning shatters, Splitters burst into fast minis, and every fifth wave brings a boss with its own trick: the Grey King summons minions, the Chroma Shifter changes color as it weakens, and the Bulwark keeps raising its shield.
 
@@ -26,6 +30,9 @@ The recipe and weakness table stays on screen at all times, so the color rules a
 - Tap a tower to see its range, damage and which crests it is strong against.
 - Place your strongest tower on a golden Prism tile (+35% damage).
 - Tap **Summon** to add a random tower (costs gold).
+- Tap a market slot to buy it; reroll once per wave for free, then for gold or an ad.
+- Tap a locked tile and pay gold (or watch an ad between waves) to open it.
+- AUTO-WAVE toggle (from wave 3): hold each break until you press **FIGHT WAVE**.
 - Speed button: switch between 1x and 1.5x (2x with a boost).
 
 - Pause menu / game over: **Maps** opens the map list and the Daily Challenge.
@@ -38,7 +45,7 @@ The recipe and weakness table stays on screen at all times, so the color rules a
 - M: mute
 
 ## Tags (suggested)
-Merge, Tower Defense, Strategy, Casual, Colors, Roguelite, Daily Challenge, Mobile, Singleplayer, Puzzle
+Merge, Tower Defense, Strategy, Casual, Colors, Roguelite, Upgrades, Daily Challenge, Mobile, Singleplayer, Puzzle
 
 ## Category
 Strategy (secondary: Casual)
@@ -69,3 +76,5 @@ The covers show only the game title: no "Play" text, borders, store icons or log
 |---|---|---|
 | preview_landscape_1920x1080.mp4 | 1920×1080, 18.6 s, 30 fps, no audio | Cover first frame → crested wave with WEAK!/RESIST numbers, Bubble shields, merges and fusions → Chroma Shifter boss changing color → ultimates → BOSS DOWN |
 | preview_portrait_1080x1620.mp4 | 1080×1620 (2:3), 18.6 s, 30 fps, no audio | Same scenario in the portrait layout |
+
+> **Pending:** both videos are still v1.2 footage and show none of the v1.3 Iron Grid features (modules, conduit beams, market, locked tiles, blueprints). A v1.3 re-record is tracked in `IMPROVEMENTS.md` (P1). The description above already covers v1.3.
