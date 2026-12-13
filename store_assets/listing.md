@@ -74,7 +74,7 @@ The covers show only the game title: no "Play" text, borders, store icons or log
 ## Preview videos (in this folder)
 | File | Size | Content |
 |---|---|---|
-| preview_landscape_1920x1080.mp4 | 1920×1080, 18.6 s, 30 fps, no audio | Cover first frame → crested wave with WEAK!/RESIST numbers, Bubble shields, merges and fusions → Chroma Shifter boss changing color → ultimates → BOSS DOWN |
-| preview_portrait_1080x1620.mp4 | 1080×1620 (2:3), 18.6 s, 30 fps, no audio | Same scenario in the portrait layout |
+| preview_landscape_1920x1080.mp4 | 1920×1080, 18.1 s, 30 fps, no audio | Cover first frame → crested wave with WEAK!/RESIST numbers, Bubble shields, merges and fusions → Chroma Shifter boss changing color → ultimates → BOSS DOWN |
+| preview_portrait_1080x1620.mp4 | 1080×1620 (2:3), 18.1 s, 30 fps, no audio | Same scenario in the portrait layout |
 
 > **Pending:** both videos are still v1.2 footage and show none of the v1.3 Iron Grid features (modules, conduit beams, market, locked tiles, blueprints). A v1.3 re-record is tracked in `IMPROVEMENTS.md` (P1). The description above already covers v1.3.
