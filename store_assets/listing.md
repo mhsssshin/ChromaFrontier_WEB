@@ -74,7 +74,7 @@ The covers show only the game title: no "Play" text, borders, store icons or log
 ## Preview videos (in this folder)
 | File | Size | Content |
 |---|---|---|
-| preview_landscape_1920x1080.mp4 | 1920×1080, 18.1 s, 30 fps, no audio | Cover first frame → crested wave with WEAK!/RESIST numbers, Bubble shields, merges and fusions → Chroma Shifter boss changing color → ultimates → BOSS DOWN |
-| preview_portrait_1080x1620.mp4 | 1080×1620 (2:3), 18.1 s, 30 fps, no audio | Same scenario in the portrait layout |
+| preview_landscape_1920x1080.mp4 | 1920×1080, 18.3 s, 30 fps, no audio | Cover first frame → ★2 AMP onto ★2 AMP (tier-merge preview label) → Y★3 + B★3 fuse to Green → a locked corner tile bought open with gold and built on → the ★2 MNT module bought from the 3-slot market and its conduit beams lighting up three neighbours → Bulwark boss kill (BOSS DOWN) → O★4 + B★4 fuse into a White ultimate → the next boss walking in under heavy fire |
+| preview_portrait_1080x1620.mp4 | 1080×1620 (2:3), 18.3 s, 30 fps, no audio | Same v1.3 Iron Grid scenario in the portrait layout |
 
-> **Pending:** both videos are still v1.2 footage and show none of the v1.3 Iron Grid features (modules, conduit beams, market, locked tiles, blueprints). A v1.3 re-record is tracked in `IMPROVEMENTS.md` (P1). The description above already covers v1.3.
+> Both videos are v1.3 (Iron Grid) footage: support modules AMP/REL/MNT with live conduit beams, the 3-slot tactical market, a locked prism tile being bought open, a boss kill and a White ultimate fusion. Recorded with `scripts/record_preview_v13.mjs` (virtual 30 fps clock over the `?test=1` hooks).

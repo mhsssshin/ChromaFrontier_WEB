@@ -94,7 +94,7 @@ Without `?nosdk`, the game waits for `SDK.init()`. It uses the real SDK on `craz
 - `npm run atlas` packs `public/assets/units.png` (2x sprites), `fx.png`, `finger.png`, `gem.png`, `logo.png`.
 - `npm run font` subsets Jua to the glyphs in `src/i18n.ts` (2.1 MB TTF → 60 KB WOFF2). Re-run it after editing Korean strings.
 - `node scripts/make_covers.mjs` renders the store covers into `store_assets/`.
-- Preview videos (CrazyGames: 15–20 s, 1080p 16:9 + 2:3, no sound, static cover as opening frame): `node scripts/render_cover.mjs 1920 1080 /tmp/cover_l.png`, `BOSSHP=4500 DUR=18 node scripts/record_preview.mjs landscape /tmp/frames_landscape` (virtual 30 fps clock over the `?test=1` hooks, ~3 min; deterministic, so it can be split with `FROM=0 TO=200`, `FROM=200 TO=400`, …), then `scripts/encode_preview.sh /tmp/cover_l.png /tmp/frames_landscape store_assets/preview_landscape_1920x1080.mp4 1920 1080`; same with `1080 1620` / `portrait`.
+- Preview videos (CrazyGames: 15–20 s, 1080p 16:9 + 2:3, no sound, static cover as opening frame): `node scripts/render_cover.mjs 1920 1080 /tmp/cover_l.png`, then `ROOT=release/single node scripts/record_preview_v13.mjs landscape /tmp/frames_landscape` (`ROOT=dist` when a build is present; virtual 30 fps clock over the `?test=1` hooks, ~90 s; deterministic, so it can be split with `FROM=0 TO=200`, `FROM=200 TO=400`, …), then `scripts/encode_preview.sh /tmp/cover_l.png /tmp/frames_landscape store_assets/preview_landscape_1920x1080.mp4 1920 1080`; same with `1080 1620` / `portrait`. `record_preview_v13.mjs` is the current (v1.3 Iron Grid) script; `record_preview_v12.mjs` and `record_preview.mjs` are kept for the older board.
 
 ## Game design (implemented)
 
