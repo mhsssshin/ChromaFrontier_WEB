@@ -69,7 +69,7 @@ Desktop + mobile, landscape and portrait (the layout adapts to both).
 | thumbnail_800x470.png | 800×470 | Extra small thumbnail (requested) |
 | logo_title_2048.png | 2048×880 | Transparent title logo |
 
-The covers show only the game title: no "Play" text, borders, store icons or logos.
+The covers are 3D neon key art (the four color prism towers, their laser beams and the crystal boss). They show only the game title: no "Play" text, no subtitle or tagline, no borders, store icons or logos.
 
 ## Preview videos (in this folder)
 | File | Size | Content |
