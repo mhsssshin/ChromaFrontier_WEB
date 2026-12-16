@@ -80,6 +80,17 @@ async function boot() {
   newRun(true, { map: isUnlocked(mapById(save.lastMap)) ? save.lastMap : 'ring' });
   bindInput();
   refreshGameplay();
+  // v1.3.1 D1: the first load of a session opens one intro sheet (first run: the 3-step goal card,
+  // returning player: today's Daily Challenge) and says hello to a save that was restored.
+  const firstRun = !save.tutorialDone;
+  const restored = save.runs > 0 || save.best > 0 || save.shards > 0 || Object.keys(save.upg).length > 0;
+  let introSeen = false;
+  try { introSeen = sessionStorage.getItem('cf.intro') === '1'; } catch { /* private mode */ }
+  if (restored) afterIntro = () => toast(tf('welcomeBack', { n: save.best }), 1200);
+  if (!introSeen && (firstRun || restored)) {
+    try { sessionStorage.setItem('cf.intro', '1'); } catch { /* private mode */ }
+    showIntro(firstRun);
+  } else flushAfterIntro();
   requestAnimationFrame(frame);
   if (TEST) exposeTestHooks();
 }
@@ -116,6 +127,7 @@ function newRun(first = false, run: { map?: string; daily?: boolean } = { map: S
   if (S.tut) game.forced = ['Y', 'R'];
   document.querySelector('.pill.wave')?.classList.toggle('daily', S.daily);
   if (run.daily) setTimeout(() => toast(`${t('daily')}: ${dailyInfo(dateKey()).mods.map(m => modName(m, dailyInfo(dateKey()).tide)).join(' · ')}`), 400);
+  closeIntro();
   closeModal(true);
   applySpeed();
   updateHUD(true);
@@ -910,12 +922,70 @@ function doRevive() {
   S.mode = 'play'; refreshGameplay(); AUDIO.play('revive'); updateHUD(true);
 }
 
+// ------------------------------------------------------------------ v1.3.1 intro sheet (first 60 s + D1 hook)
+let introOpen = false;
+let introTimer = 0;
+let introPrepPaused = false;
+let afterIntro: (() => void) | null = null;
+function flushAfterIntro() { const cb = afterIntro; afterIntro = null; cb?.(); }
+/**
+ * One sheet before the first wave of a session. First run: the 3-step goal card (3 s, tap to skip).
+ * Returning player: today's Daily Challenge, one tap away from starting it. Both freeze the wave
+ * countdown exactly like the AUTO-WAVE prep phase, so nothing happens while the card is up.
+ */
+function showIntro(first: boolean) {
+  if (introOpen || !game) return;
+  const el = $('intro');
+  const d = dailyInfo(dateKey());
+  const today = save.daily.date === dateKey() ? save.daily : { best: 0, claimed: false };
+  const seedTxt = (d.seed >>> 0).toString(36).toUpperCase().slice(0, 6);
+  const pics = (html: string) => `<span class="pics">${html}</span>`;
+  const daily = `<div class="introday"><img src="${mapThumb(mapById(d.map))}" alt="">
+      <div class="mi">
+        <div class="mn">📅 ${t('daily')} <span class="note">${d.date} · ${t('map_' + d.map)}</span></div>
+        <div class="note">${d.mods.map(m => modName(m, d.tide)).join(' · ')}</div>
+        <div class="note">${tf('dailySeed', { s: seedTxt })} · ${t('todayBest')}: ${today.best} · 🔥${save.daily.streak}</div>
+      </div>
+      <button class="btn gold" data-a="daily"><i class="ic ic-play"></i>${t('dailyJoin')}</button></div>`;
+  const head = first
+    ? `<h2>${t('goalTitle')}</h2>
+      <div class="steps">
+        <div class="step">${pics(`<img src="${enemyIconURL('blot')}" alt=""><span class="op">▶</span><i class="ic ic-core"></i>`)}<div class="tx">${t('goal1')}</div></div>
+        <div class="step">${pics(`<img src="${icon('R')}" alt=""><span class="op">+</span><img src="${icon('R')}" alt=""><span class="op">=</span><img src="${icon('R')}" alt=""><span class="tier">★+1</span>`)}<div class="tx">${t('goal2')}</div></div>
+        <div class="step">${pics(`<img src="${icon('R')}" alt=""><i class="ic ic-reroll"></i><img src="${icon('B')}" alt="">`)}<div class="tx">${t('goal3')}</div></div>
+      </div>`
+    : `<h2>${tf('welcomeBack', { n: save.best })}</h2>`;
+  el.innerHTML = `<div class="introsheet">${head}${daily}<div class="go">${t('tapStart')}</div></div>`;
+  introOpen = true;
+  introPrepPaused = game.prepPaused;
+  game.prepPaused = true; // the countdown waits for the sheet
+  el.classList.remove('hidden');
+  el.onclick = (e) => {
+    const b = (e.target as HTMLElement).closest?.('button') as HTMLButtonElement | null;
+    if (b && b.dataset.a === 'daily') { click(); closeIntro(); newRun(false, { daily: true }); return; }
+    click(); closeIntro();
+  };
+  clearTimeout(introTimer);
+  introTimer = window.setTimeout(closeIntro, 3000);
+}
+function closeIntro() {
+  if (!introOpen) return;
+  introOpen = false;
+  clearTimeout(introTimer);
+  const el = $('intro');
+  el.classList.add('hidden');
+  el.innerHTML = '';
+  if (game) game.prepPaused = introPrepPaused;
+  flushAfterIntro();
+}
+
 // ------------------------------------------------------------------ toast
-function toast(msg: string) {
+function toast(msg: string, ms = 2700) {
   const el = document.createElement('div');
   el.className = 'toast'; el.textContent = msg;
+  if (ms !== 2700) el.style.animationDuration = ms + 'ms';
   $('toast').appendChild(el);
-  setTimeout(() => el.remove(), 2700);
+  setTimeout(() => el.remove(), ms);
 }
 
 // ------------------------------------------------------------------ main loop
@@ -931,8 +1001,8 @@ function frame(now: number) {
   }
   for (const ev of game.events) handleEvent(ev);
   game.events.length = 0;
-  // tutorial guidance
-  if (S.tut === 1 && running) {
+  // tutorial guidance (the guided finger waits until the intro sheet is gone)
+  if (S.tut === 1 && running && !introOpen) {
     const m = game.hasMergeAvailable();
     vs.finger = m ? { a: m[0], b: m[1] } : null;
     if (!m) S.tut = 2;
@@ -981,8 +1051,14 @@ function handleEvent(ev: Ev) {
       S.combo = S.comboT > 0 ? S.combo + 1 : 1;
       S.comboT = 2.2;
       break;
-    case 'merge': AUDIO.play(ev.kind === 'prism' ? 'prism' : ev.kind === 'fusion' ? 'fusion' : 'merge', ev.tier); break;
-    case 'core': AUDIO.play('core'); break;
+    case 'merge':
+      AUDIO.play(ev.kind === 'prism' ? 'prism' : ev.kind === 'fusion' ? 'fusion' : 'merge', ev.tier);
+      // v1.3.1 first 60 s: the first color fusion is the moment the game clicks — keep the note 5 s
+      if (ev.kind === 'fusion' && !save.hints.autofight) {
+        save.hints.autofight = true; writeSave(); toast(t('autoFight'), 5000);
+      }
+      break;
+    case 'core': if (ev.guarded) toast(t('coreGuard'), 3200); else AUDIO.play('core'); break;
     case 'bossspawn': {
       AUDIO.play('boss'); AUDIO.intense = true;
       const b = game.enemies.find(e => e.boss && e.alive);
@@ -1012,6 +1088,8 @@ function handleEvent(ev: Ev) {
     case 'shieldbreak': AUDIO.play('boom'); break;
     case 'waveclear':
       AUDIO.play('coin'); R.text(3.5, 5.0, `+${ev.bonus}`, '#ffd84a', 0.6, 1.0);
+      // v1.3.1: wave 3 cleared = the tutorial waves are over, tell them they are set up for the long run
+      if (ev.n === 3) toast(t('readyToast'), 3200);
       if (game.pendingSkill) setTimeout(startSkillFlow, 900);
       if (game.prepPaused && !S.prepHinted) { S.prepHinted = true; toast(t('prep')); }
       break;
@@ -1033,6 +1111,7 @@ function exposeTestHooks() {
     leak(n: number) { game.coreHp = Math.max(1, n); },
     gold(n: number) { game.gold = n; },
     newRun(opts: { map?: string; daily?: boolean }) { closeModal(true); newRun(false, opts); },
+    closeIntro, showIntro, get introOpen() { return introOpen; },
     dailyInfo: () => dailyInfo(dateKey()),
     checkMissions, activeMissions, showMaps: () => showMaps(() => closeModal(), false),
     openUnlock, showBlueprints: () => showBlueprints(() => closeModal()), grantBlueprints, metaLevels,

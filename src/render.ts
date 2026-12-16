@@ -214,6 +214,13 @@ export class Renderer {
       }
       case 'invalid': break;
       case 'core':
+        if (ev.guarded) {
+          // v1.3.1 safety net: a bright shield pulse instead of the damage shake
+          const [gx, gy] = this.corePos();
+          this.flash('#8cf0ff', 0.35);
+          this.anim('ring', gx, gy + 0.15, 4.6, 0.8);
+          break;
+        }
         this.shake(6); this.vignette = 1;
         { const [x, y] = this.corePos(); this.burst(x, y, '#ff5a5a', 14, 3); }
         break;
@@ -958,6 +965,17 @@ export class Renderer {
     g.fillStyle = rg; g.beginPath(); g.arc(x, y, cs * 0.9, 0, 7); g.fill();
     const idx = unitIndex('white');
     const w = cs * 0.95, h = w * UNIT_H / UNIT_W;
+    // v1.3.1 safety shield: the core is invulnerable for the first seconds after the guard fires
+    if (game.coreInvulnT > 0) {
+      const a = 0.35 + 0.3 * Math.sin(this.t * 9);
+      g.save();
+      g.globalAlpha = Math.min(1, 0.4 + game.coreInvulnT * 0.1);
+      g.beginPath(); g.arc(x, y - cs * 0.1, cs * 0.72, 0, 7);
+      g.strokeStyle = `rgba(140,240,255,${a + 0.4})`; g.lineWidth = 4; g.stroke();
+      g.beginPath(); g.arc(x, y - cs * 0.1, cs * 0.62, 0, 7);
+      g.strokeStyle = `rgba(200,250,255,${a})`; g.lineWidth = 2; g.stroke();
+      g.restore();
+    }
     g.drawImage(IMG.units, idx * UNIT_W, 0, UNIT_W, UNIT_H, x - w / 2, y - h * 0.7 + Math.sin(this.t * 2) * 3, w, h);
     // hp ring
     g.lineWidth = 5; g.lineCap = 'round';

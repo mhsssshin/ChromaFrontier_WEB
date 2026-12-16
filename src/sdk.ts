@@ -105,14 +105,25 @@ class SdkWrap {
     try { this.sdk.ad.requestAd(type, wrap); }
     catch (e) { setTimeout(() => wrap.adError?.({ code: 'other', message: String(e) }), 0); }
   }
-  // --- storage: SDK data module (synced to the CrazyGames account), localStorage fallback
+  // --- storage: SDK data module (synced to the CrazyGames account) mirrored into localStorage.
+  // v1.3.1 D1 fix: the SDK module can answer null (first visit on a new account, cookies blocked, data
+  // module unavailable). The old code returned that null and never looked at localStorage, so progress
+  // looked lost. Read now falls through to the local mirror, and writes go to both stores.
   getItem(k: string): string | null {
-    try { if (this.real && this.sdk.data) return this.sdk.data.getItem(k); } catch (e) { console.warn('data.getItem', e); }
+    let v: string | null = null;
+    try { if (this.real && this.sdk.data) v = this.sdk.data.getItem(k) ?? null; } catch (e) { console.warn('data.getItem', e); }
+    if (v !== null) {
+      // keep the local mirror in sync with the account copy
+      try { localStorage.setItem(k, v); } catch { /* private mode */ }
+      return v;
+    }
     try { return localStorage.getItem(k); } catch { return null; }
   }
   setItem(k: string, v: string) {
-    try { if (this.real && this.sdk.data) { this.sdk.data.setItem(k, v); return; } } catch (e) { console.warn('data.setItem', e); }
-    try { localStorage.setItem(k, v); } catch { /* private mode */ }
+    let stored = false;
+    try { if (this.real && this.sdk.data) { this.sdk.data.setItem(k, v); stored = true; } } catch (e) { console.warn('data.setItem', e); }
+    try { localStorage.setItem(k, v); stored = true; } catch { /* private mode / quota */ }
+    if (!stored) console.warn('save: neither the SDK data module nor localStorage accepted the write');
   }
 }
 

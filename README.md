@@ -15,6 +15,13 @@ It is a web reimagining of the original *Chroma Frontier* (R/B/Y element identit
 | **Maps + Daily Challenge** | **Chroma Shifter boss** | **Game over: cause, missions, unlocks** |
 | ![](docs/screens/desktop_maps_daily.jpg) | ![](docs/screens/desktop_boss_shifter.jpg) | ![](docs/screens/mobile_game_over.jpg) |
 
+## v1.3.1 (first 60 seconds + D1)
+
+- **First-run goal card**: the very first run opens one 3-step card (grey invaders → the Prism Core, same colour = upgrade / different colour = evolve, drag to merge) with today's Daily Challenge underneath. The wave countdown is frozen (`prepPaused`) while it is up, a tap closes it immediately, otherwise it leaves after 3 s, and the guided finger starts only afterwards.
+- **Waves 1-2 cannot end the run**: the first time the core would drop below 1 HP in wave 1 or 2 it is healed to 25%, shielded for 5 s (visible ring) and the run continues — once per run. The walk-in burst of the opening waves is also clamped so portal → core always stays ≥ 4 s.
+- **Teaching beats**: the first colour fusion (Orange / Green / Purple) shows a 5 s "your towers fight on their own now" note once per save, and clearing wave 3 says you are ready.
+- **D1 / save hardening**: `SDK.data` reads fall through to `localStorage` (and mirror the account copy back), and every write goes to both stores, so progress survives an anonymous or cookie-blocked environment. A restored save greets with a 1.2 s "welcome back · best wave N" toast, and the first load of a session opens the Daily Challenge card one tap before the first wave.
+
 ## v1.3 (Iron Grid: conduit synergies, market, locked tiles, blueprints)
 
 - **Support modules** (they merge ★1→★5 like towers, never attack, and feed their 4 up/down/left/right neighbors):
@@ -70,7 +77,7 @@ It is a web reimagining of the original *Chroma Frontier* (R/B/Y element identit
 ```bash
 npm install
 npm run dev          # http://localhost:5173  (real SDK runs in "local" mode on localhost)
-npm run build        # typecheck -> dist/ -> release/chroma-frontier-web-v1.3.0.zip
+npm run build        # typecheck -> dist/ -> release/chroma-frontier-web-v1.3.1.zip
 npm test             # headless Playwright QA against dist/ (needs `npx playwright install chromium`)
 npm run balance      # bots play the real simulation (casual + reasonable), prints the wave distribution per meta level/map
 ```
@@ -148,7 +155,7 @@ Technical (verified, see `tests/QA_CHECKLIST.md`):
 - [x] Pause on tab hide / blur, plus an iOS `AudioContext.resume()` on `touchend`.
 
 What **you** need to do in the [Developer Portal](https://developer.crazygames.com/):
-1. Create the game → upload `release/chroma-frontier-web-v1.3.0.zip` as **HTML5** (index.html at the zip root) or the single-file build `release/chroma-frontier-single.html` (built with `python3 scripts/bundle_single.py dist`).
+1. Create the game → upload `release/chroma-frontier-web-v1.3.1.zip` as **HTML5** (index.html at the zip root) or the single-file build `release/chroma-frontier-single.html` (built with `python3 scripts/bundle_single.py dist`).
 2. Settings: orientation **both**, mobile **yes**; **Progress save: "Yes, using the Data module"**.
 3. Paste the description/controls/tags from `store_assets/listing.md`; upload the 3 covers (1920×1080, 800×1200, 800×800) and the 2 preview videos (`preview_landscape_1920x1080.mp4`, `preview_portrait_1080x1620.mp4`).
 4. Record 2 preview videos (15–20 s, no sound, no cursor): landscape 1080p 16:9 and portrait 1080p 2:3. Tip: play at 1.5x, show a merge → fusion → boss kill → skill pick.

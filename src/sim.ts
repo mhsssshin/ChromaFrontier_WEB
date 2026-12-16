@@ -82,7 +82,7 @@ export type Ev =
   | { t: 'split'; x: number; y: number }
   | { t: 'kill'; x: number; y: number; col: Col; kind: EnemyKind; gold: number }
   | { t: 'bosskill'; x: number; y: number }
-  | { t: 'core'; dmg: number }
+  | { t: 'core'; dmg: number; guarded?: boolean }
   | { t: 'wave'; n: number; boss: boolean }
   | { t: 'waveclear'; n: number; bonus: number }
   | { t: 'bossspawn' }
@@ -173,6 +173,9 @@ export class Game {
   /** AUTO-WAVE off: from wave 3 the break waits for FIGHT WAVE */
   autoWave = true;
   prepPaused = false;
+  /** v1.3.1 first-minute safety: the core is saved once during waves 1-2 (heal + 5 s shield) */
+  coreGuardUsed = false;
+  coreInvulnT = 0;
   private curTint = 1;
 
   constructor(meta: Meta = {}, rng: Rng = Math.random, opts: RunOpts = {}) {
@@ -619,11 +622,15 @@ export class Game {
     // v1.2: the opening waves walk in as a group so the very first screen is never empty
     if (n <= 2) {
       const burst = Math.min(4, this.spawnPlan.length);
+      // v1.3.1: portal -> core must stay >= 4 s on wave 1 (blot speed incl. the wave bonus), so the
+      // walk-in burst can never put the first foe close enough to reach the core before they can react
+      const v0 = ENEMY.blot.speed * (1 + Math.min(0.35, n * 0.007));
+      const maxS = Math.max(0, this.paths[0].len - 4 * v0);
       for (let i = 0; i < burst; i++) {
         const sp = this.spawnPlan.shift(); this.queue.shift();
         if (!sp) break;
         const e = this.spawn(sp.kind, sp.aff, sp.pi);
-        e.s = 0.4 + i * 0.9;
+        e.s = Math.min(maxS, 0.4 + i * 0.9);
         const [x, y] = posOn(this.paths[e.pi], e.s);
         e.x = x; e.y = y;
       }
@@ -932,6 +939,7 @@ export class Game {
   }
   step(dt: number) {
     this.time += dt;
+    if (this.coreInvulnT > 0) this.coreInvulnT = Math.max(0, this.coreInvulnT - dt);
     // wave flow
     if (this.phase === 'break') {
       if (!this.prepPaused) this.phaseT -= dt;
@@ -1020,18 +1028,28 @@ export class Game {
       e.x = x; e.y = y;
       if (e.s >= p.len) {
         e.alive = false;
-        this.coreHp -= e.core;
         this.stats.leaks++;
         this.leakedThisWave = true;
-        const key = e.kind + '|' + (e.aff || '');
-        this.coreDmgBy[key] = (this.coreDmgBy[key] || 0) + e.core;
         if (e.boss) this.bossAlive = this.enemies.some(o => o.alive && o.boss);
-        this.events.push({ t: 'core', dmg: e.core });
-        if (this.coreHp <= 0) {
-          this.coreHp = 0;
-          this.over = true;
-          this.events.push({ t: 'over' });
-          return;
+        const shielded = this.coreInvulnT > 0;
+        if (!shielded && this.wave <= 2 && !this.coreGuardUsed && this.coreHp - e.core < 1) {
+          // v1.3.1 first-minute safety: waves 1-2 teach the game, they must not end it. The core is
+          // saved once, healed back to 25% and shielded for 5 s so the player can see what happened.
+          this.coreGuardUsed = true;
+          this.coreInvulnT = 5;
+          this.coreHp = Math.max(1, Math.ceil(this.coreMax * 0.25));
+          this.events.push({ t: 'core', dmg: 0, guarded: true });
+        } else if (!shielded) {
+          this.coreHp -= e.core;
+          const key = e.kind + '|' + (e.aff || '');
+          this.coreDmgBy[key] = (this.coreDmgBy[key] || 0) + e.core;
+          this.events.push({ t: 'core', dmg: e.core });
+          if (this.coreHp <= 0) {
+            this.coreHp = 0;
+            this.over = true;
+            this.events.push({ t: 'over' });
+            return;
+          }
         }
       }
     }

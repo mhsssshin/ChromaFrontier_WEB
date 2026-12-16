@@ -73,6 +73,11 @@ const EN = {
   noSpace: 'No free tile!', supplyDrop: 'Supply drop', blueprints: 'Blueprints', bpDesc: 'Duplicate cards level up a tower for good: +6% stats per level. Glow at Lv.5 and Lv.10.',
   bpUp: 'Level up', bpChest: 'Blueprint chest! +{n} cards', bpCards: 'cards', claim1: 'Claim 1×', doubleBp: 'x2 Shards & Blueprints', bpRun: 'Blueprints this run',
   lucky: 'LUCKY MERGE!', tileBonus: 'Unlocked tile: +15% dmg', missionBp: '+2 blueprint cards',
+  // v1.3.1 first 60 s + D1
+  goalTitle: 'Protect the Prism Core', goal1: 'Grey invaders pour down the road',
+  goal2: 'Same color = upgrade · different color = evolve', goal3: 'Drag a tower onto another to merge',
+  tapStart: 'Tap to start', autoFight: 'Your towers fight on their own now!', readyToast: 'You are ready! Keep the waves coming',
+  welcomeBack: 'Welcome back · best wave {n}', backToday: 'Your best today: {n}', coreGuard: 'Core saved! Waves 1-2 cannot end a run',
 };
 type Dict = typeof EN;
 const KO: Dict = {
@@ -147,6 +152,11 @@ const KO: Dict = {
   noSpace: '빈 칸이 없어요!', supplyDrop: '보급 상자', blueprints: '청사진', bpDesc: '중복 카드로 타워를 영구 강화: 레벨당 능력치 +6%. Lv.5·Lv.10에 광채.',
   bpUp: '레벨 업', bpChest: '청사진 상자! 카드 +{n}', bpCards: '카드', claim1: '1배 받기', doubleBp: '샤드·청사진 2배', bpRun: '이번 판 청사진',
   lucky: '럭키 머지!', tileBonus: '해금 타일: 피해 +15%', missionBp: '청사진 카드 +2',
+  // v1.3.1 첫 60초·D1
+  goalTitle: '프리즘 코어를 지켜라', goal1: '회색 침략자가 길을 따라 몰려와요',
+  goal2: '같은 색 = 강화 · 다른 색 = 진화', goal3: '타워를 끌어다 다른 타워에 놓아 합치기',
+  tapStart: '탭하면 바로 시작', autoFight: '이제 타워가 알아서 싸워요!', readyToast: '준비 완료! 웨이브가 계속 이어져요',
+  welcomeBack: '다시 오셨네요 · 최고 웨이브 {n}', backToday: '오늘 최고: {n}', coreGuard: '코어를 지켰어요! 웨이브 1~2는 실패하지 않아요',
 };
 export const DICTS: Record<Lang, Dict> = { en: EN, ko: KO };
 let cur: Lang = 'en';

@@ -32,7 +32,7 @@ function assert(c, msg) { if (!c) throw new Error('assert: ' + msg); }
 const srv = await serve('dist', PORT);
 const browser = await chromium.launch();
 
-async function open({ query = '?nosdk=1&test=1', viewport = { width: 1216, height: 684 }, touch = false, realSdk = false, fresh = true, ctx: existing } = {}) {
+async function open({ query = '?nosdk=1&test=1', viewport = { width: 1216, height: 684 }, touch = false, realSdk = false, fresh = true, ctx: existing, intro = false } = {}) {
   const ctx = existing || await browser.newContext({ locale: 'en-US', viewport, hasTouch: touch, isMobile: touch, deviceScaleFactor: 1 });
   await ctx.route('https://sdk.crazygames.com/**', r => (realSdk && SDK_JS) ? r.fulfill({ status: 200, contentType: 'text/javascript', body: SDK_JS }) : r.abort());
   await ctx.route(/crazygames\.com\/(?!crazygames-sdk)/, r => r.abort()); // SDK telemetry etc.
@@ -48,6 +48,9 @@ async function open({ query = '?nosdk=1&test=1', viewport = { width: 1216, heigh
   if (fresh) await page.addInitScript(() => { if (!sessionStorage.getItem('kept')) { localStorage.clear(); sessionStorage.setItem('kept', '1'); } });
   await page.goto(BASE + query);
   await page.waitForFunction(() => window.__cf && window.__cf.game, null, { timeout: 15000 });
+  // v1.3.1: the session's intro sheet (first-run goal card / pre-run Daily Challenge) is dismissed here;
+  // the tests that inspect it pass { intro: true }.
+  if (!intro) await page.evaluate(() => { const cf = window.__cf; if (cf && cf.closeIntro) cf.closeIntro(); else document.getElementById('intro')?.click(); });
   return { page, ctx, errors };
 }
 const G = (page, fn, arg) => page.evaluate(fn, arg);
@@ -238,7 +241,7 @@ await test('adblock: rewarded buttons marked blocked and give no reward; game fu
 
 await test('game over -> shards saved -> revive (rewarded) -> game over again -> play again (midgame) resets run', async () => {
   const { page, errors, ctx } = await open({ query: '?nosdk=1&test=1&adfast=1' });
-  await G(page, () => { window.__cf.S.tut = 0; const g = window.__cf.game; g.grid.fill(null); g.coreHp = 1; g.speed = 2; });
+  await G(page, () => { window.__cf.S.tut = 0; const g = window.__cf.game; g.grid.fill(null); g.wave = 6; g.coreHp = 1; g.speed = 2; });
   await page.waitForFunction(() => window.__cf.S.mode === 'over', null, { timeout: 30000 });
   await page.waitForSelector('[data-a=revad]', { timeout: 5000 });
   await page.screenshot({ path: `${SHOTS}/desktop_game_over.png` });
@@ -777,7 +780,7 @@ await test('v1.2 skip button sits in the HUD, clear of the board; portrait HUD s
 
 await test('v1.2 game over: daily challenge card (seed + reward) starts today\'s seeded run in one tap', async () => {
   const { page, ctx } = await open({ query: '?nosdk=1&test=1&adfast=1' });
-  await G(page, () => { const g = window.__cf.game; window.__cf.S.tut = 0; g.grid.fill(null); g.coreHp = 1; g.phase = 'clear'; g.queue.length = 0; g.spawn('dart', null, 0, g.paths[0].len - 0.2); });
+  await G(page, () => { const g = window.__cf.game; window.__cf.S.tut = 0; g.grid.fill(null); g.wave = 6; g.coreHp = 1; g.phase = 'clear'; g.queue.length = 0; g.spawn('dart', null, 0, g.paths[0].len - 0.2); });
   await page.waitForSelector('.dailycard', { timeout: 8000 });
   const card = await page.locator('.dailycard').innerText();
   assert(/Daily/.test(card) && /Seed/.test(card) && /40/.test(card), 'daily card shows seed + reward: ' + card.replace(/\n/g, ' | '));
@@ -799,7 +802,7 @@ await test('v1.2 no-ads game over offers a free revive instead of a dead ad butt
   await page.waitForSelector('#adJoker:not(.hidden)', { timeout: 8000 });
   await page.click('#adJoker');
   await page.waitForFunction(() => window.__cf.S.adsDown, null, { timeout: 5000 });
-  await G(page, () => { const g = window.__cf.game; g.grid.fill(null); g.coreHp = 1; g.phase = 'clear'; g.queue.length = 0; g.spawn('dart', null, 0, g.paths[0].len - 0.2); });
+  await G(page, () => { const g = window.__cf.game; g.grid.fill(null); g.wave = 6; g.coreHp = 1; g.phase = 'clear'; g.queue.length = 0; g.spawn('dart', null, 0, g.paths[0].len - 0.2); });
   await page.waitForSelector('[data-a=revfree]', { timeout: 15000 });
   assert(await page.locator('[data-a=revad]').count() === 0 && await page.locator('[data-a=dbl]').count() === 0, 'no ad buttons on the sheet');
   await page.screenshot({ path: `${SHOTS}/v12_game_over_no_ads.png` });
@@ -1031,7 +1034,7 @@ await test('v1.3 Lucky Merge (seeded) + blueprints: chest cards, level-up with s
   const nx = await G(page, () => { window.__cf.newRun({ map: 'ring' }); const g = window.__cf.game; return { lv: g.bpLv('R'), mul: g.bpMul('R'), b: g.bpMul('B') }; });
   assert(nx.lv === 2 && Math.abs(nx.mul - 1.06) < 1e-9 && nx.b === 1, 'next run uses blueprint Lv.2 ' + JSON.stringify(nx));
   // run cards + x2 claim on the game-over sheet
-  await G(page, () => { const cf = window.__cf; cf.S.tut = 0; cf.grantBlueprints(4); const g = cf.game; g.grid.fill(null); g.coreHp = 1; g.speed = 2; });
+  await G(page, () => { const cf = window.__cf; cf.S.tut = 0; cf.grantBlueprints(4); const g = cf.game; g.grid.fill(null); g.wave = 6; g.coreHp = 1; g.speed = 2; });
   await page.waitForSelector('[data-a=dbl]', { timeout: 30000 });
   const sz = await page.locator('.btnrow.eq .btn').evaluateAll(bs => bs.map(b => { const r = b.getBoundingClientRect(); return Math.round(r.height) + 'x' + getComputedStyle(b).fontSize; }));
   assert(sz.length === 2 && sz[0] === sz[1], 'x2 and Claim 1x share size/font ' + sz);
@@ -1042,6 +1045,147 @@ await test('v1.3 Lucky Merge (seeded) + blueprints: chest cards, level-up with s
   const c1 = await G(page, () => Object.values(window.__cf.save.blueprints).reduce((a, b) => a + b.cards, 0));
   assert(c1 === c0.cards + c0.run, 'run blueprints doubled ' + JSON.stringify(c0) + ' -> ' + c1);
   assert(errors.length === 0, errors.join(' | '));
+  await ctx.close();
+});
+
+await test('v1.3.1 first run: goal card freezes the wave countdown, says the 3 basics, closes on tap, tutorial follows', async () => {
+  const { page, errors, ctx } = await open({ intro: true });
+  await page.waitForTimeout(400);
+  const a = await G(page, () => ({
+    open: window.__cf.introOpen, hidden: document.getElementById('intro').classList.contains('hidden'),
+    steps: [...document.querySelectorAll('.introsheet .step .tx')].map(e => e.textContent),
+    daily: !!document.querySelector('.introsheet .introday'), go: document.querySelector('.introsheet .go')?.textContent,
+    prep: window.__cf.game.prepPaused, tut: window.__cf.S.tut, finger: !!window.__cf.vs.finger, phaseT: window.__cf.game.phaseT, wave: window.__cf.game.wave,
+    box: (() => { const r = document.querySelector('.introsheet').getBoundingClientRect(); return { w: Math.round(r.width), h: Math.round(r.height), top: Math.round(r.top), bottom: Math.round(r.bottom) }; })(),
+    vh: innerHeight, vw: innerWidth,
+  }));
+  assert(a.open && !a.hidden, 'goal card shown on the first run');
+  assert(a.steps.length === 3 && a.daily && /start/i.test(a.go), 'three steps + daily strip + start hint ' + JSON.stringify(a.steps));
+  assert(a.prep === true && a.wave === 0 && a.tut === 1 && !a.finger, 'countdown frozen and no finger under the card');
+  assert(a.box.top >= 0 && a.box.bottom <= a.vh && a.box.w <= a.vw, 'card fits the viewport ' + JSON.stringify(a.box));
+  await page.waitForTimeout(1000);
+  const frozen = await G(page, () => ({ phaseT: window.__cf.game.phaseT, wave: window.__cf.game.wave }));
+  assert(frozen.phaseT === a.phaseT && frozen.wave === 0, 'phase timer did not move while the card was up ' + JSON.stringify({ a: a.phaseT, frozen }));
+  await page.screenshot({ path: `${SHOTS}/v131_goal_card.png` });
+  await page.click('.introsheet');
+  const b = await G(page, () => ({ open: window.__cf.introOpen, hidden: document.getElementById('intro').classList.contains('hidden'), prep: window.__cf.game.prepPaused, tut: window.__cf.S.tut }));
+  assert(!b.open && b.hidden && b.prep === false && b.tut === 1, 'tap closes it and the countdown resumes ' + JSON.stringify(b));
+  await page.waitForFunction(() => window.__cf.game.wave >= 1, null, { timeout: 8000 });
+  const f = await G(page, () => window.__cf.vs.finger);
+  assert(f && f.a === 11 && f.b === 13, 'the guided finger starts after the card ' + JSON.stringify(f));
+  assert(errors.length === 0, errors.join(' | '));
+  await ctx.close();
+});
+
+await test('v1.3.1 mobile 390x844: goal card + daily strip fit with no clipping (touch)', async () => {
+  const { page, errors, ctx } = await open({ intro: true, viewport: { width: 390, height: 844 }, touch: true });
+  await page.waitForTimeout(500);
+  const m = await G(page, () => ({ sheet: (() => { const r = document.querySelector('.introsheet').getBoundingClientRect(); return { w: Math.round(r.width), h: Math.round(r.height), top: Math.round(r.top), bottom: Math.round(r.bottom) }; })(),
+    vh: innerHeight, vw: innerWidth, overflowX: document.scrollingElement.scrollWidth > innerWidth, steps: document.querySelectorAll('.introsheet .step').length,
+    dailyBtn: (() => { const b = document.querySelector('.introsheet .introday .btn'); const r = b.getBoundingClientRect(); return { w: Math.round(r.width), h: Math.round(r.height), right: Math.round(r.right) }; })() }));
+  assert(m.steps === 3 && m.sheet.top >= 0 && m.sheet.bottom <= m.vh && m.sheet.w <= m.vw, 'fits 390x844 ' + JSON.stringify(m.sheet));
+  assert(!m.overflowX && m.dailyBtn.right <= m.vw && m.dailyBtn.h >= 24, 'daily button inside the screen and tappable ' + JSON.stringify(m));
+  await page.screenshot({ path: `${SHOTS}/v131_goal_card_mobile.png` });
+  // the daily strip starts today's seeded run in one tap
+  await page.click('.introsheet .introday .btn');
+  await page.waitForFunction(() => window.__cf.S.daily && window.__cf.game.wave >= 1, null, { timeout: 10000 });
+  const d = await G(page, () => ({ daily: window.__cf.S.daily, open: window.__cf.introOpen, mode: window.__cf.S.mode }));
+  assert(d.daily && !d.open && d.mode === 'play', 'daily run starts from the card ' + JSON.stringify(d));
+  assert(errors.length === 0, errors.join(' | '));
+  await ctx.close();
+});
+
+await test('v1.3.1 opening safety: portal->core >= 4 s and waves 1-2 save the core once (heal + 5 s shield)', async () => {
+  const { page, errors, ctx } = await open();
+  const r = await G(page, () => {
+    const cf = window.__cf; cf.newRun({ map: 'ring' });
+    const g = cf.game; g.grid.fill(null); g.speed = 1;
+    const pre = g.phase === 'break' ? +g.phaseT.toFixed(2) : 0;
+    const hp0 = g.coreHp;
+    let t = 0, firstHit = -1;
+    for (let i = 0; i < 1200 && firstHit < 0; i++) { g.update(0.05); t += 0.05; if (g.coreHp < hp0) firstHit = t; }
+    return { pre, firstHit: +firstHit.toFixed(2), sinceWaveStart: +(firstHit - pre).toFixed(2), wave: g.wave, hp0, hp: g.coreHp };
+  });
+  assert(r.firstHit > 0 && r.sinceWaveStart >= 4, 'first core damage only after 4 s of wave 1 ' + JSON.stringify(r));
+  const g = await G(page, () => {
+    const cf = window.__cf; cf.newRun({ map: 'ring' });
+    const g = cf.game; g.grid.fill(null); g.coreHp = 1;
+    const e = g.spawn('blot', null, 0); e.s = 999; g.update(0.05);
+    const saved = { hp: g.coreHp, max: g.coreMax, invuln: +g.coreInvulnT.toFixed(2), over: g.over, used: g.coreGuardUsed, wave: g.wave };
+    const e2 = g.spawn('blot', null, 0); e2.s = 999; g.update(0.05);
+    const shielded = { hp: g.coreHp, over: g.over, invuln: +g.coreInvulnT.toFixed(2) };
+    return { saved, shielded };
+  });
+  assert(!g.saved.over && g.saved.used && g.saved.hp === Math.ceil(g.saved.max * 0.25) && g.saved.invuln > 4, 'core saved and healed to 25% ' + JSON.stringify(g.saved));
+  assert(g.shielded.hp === g.saved.hp && !g.shielded.over && g.shielded.invuln < g.saved.invuln, 'the 5 s shield soaks the next leak ' + JSON.stringify(g.shielded));
+  await page.screenshot({ path: `${SHOTS}/v131_core_guard.png` });
+  assert(errors.length === 0, errors.join(' | '));
+  await ctx.close();
+});
+
+await test('v1.3.1 first fusion hint (5 s, once) and the wave-3 "ready" toast', async () => {
+  const { page, errors, ctx } = await open();
+  await G(page, () => { const g = window.__cf.game; g.grid.fill(null); g.place(0, 'R', 1); g.place(1, 'Y', 1); g.drop(0, 1); });
+  await page.waitForTimeout(350);
+  const t1 = await G(page, () => ({ hints: window.__cf.save.hints.autofight, toasts: [...document.querySelectorAll('#toast .toast')].map(e => e.textContent + '|' + e.style.animationDuration) }));
+  assert(t1.hints === true, 'autofight hint marked as seen');
+  assert(t1.toasts.some(x => /on their own/i.test(x) && x.includes('5000ms')), 'five second fusion hint ' + JSON.stringify(t1.toasts));
+  await page.screenshot({ path: `${SHOTS}/v131_fusion_hint.png` });
+  // a second fusion does not repeat it
+  await G(page, () => { const g = window.__cf.game; g.grid.fill(null); g.place(0, 'B', 1); g.place(1, 'Y', 1); g.drop(0, 1); });
+  await page.waitForTimeout(300);
+  const twice = await G(page, () => [...document.querySelectorAll('#toast .toast')].filter(e => /on their own/i.test(e.textContent)).length);
+  assert(twice === 1, 'the hint appears only once ' + twice);
+  // wave 3 cleared -> ready toast
+  await G(page, () => window.__cf.setWave(3));
+  await clearWave(page);
+  await page.waitForFunction(() => [...document.querySelectorAll('#toast .toast')].some(e => /You are ready/i.test(e.textContent)), null, { timeout: 15000 });
+  await page.screenshot({ path: `${SHOTS}/v131_ready_toast.png` });
+  assert(errors.length === 0, errors.join(' | '));
+  await ctx.close();
+});
+
+await test('v1.3.1 returning player: pre-run daily card once a session + a 1.2 s "welcome back" toast', async () => {
+  const { page: p1, ctx } = await open();
+  await p1.evaluate(() => localStorage.setItem('chromaFrontier.save.v1', JSON.stringify({ v: 3, best: 7, runs: 3, shards: 12, tutorialDone: true, settings: {}, upg: {} })));
+  const { page, errors } = await open({ ctx, fresh: false, intro: true });
+  await page.waitForTimeout(400);
+  const a = await G(page, () => ({ open: window.__cf.introOpen, title: document.querySelector('.introsheet h2')?.textContent || '', daily: !!document.querySelector('.introsheet .introday'), best: window.__cf.save.best, steps: document.querySelectorAll('.introsheet .step').length }));
+  assert(a.open && a.best === 7 && /7/.test(a.title) && a.daily && a.steps === 0, 'returning sheet = welcome back + daily card ' + JSON.stringify(a));
+  await page.screenshot({ path: `${SHOTS}/v131_returning_daily.png` });
+  await page.click('.introsheet');
+  await page.waitForTimeout(200);
+  const t = await G(page, () => [...document.querySelectorAll('#toast .toast')].map(e => e.textContent + '|' + e.style.animationDuration));
+  assert(t.some(x => /Welcome back/i.test(x) && x.includes('1200ms')), 'restored-save toast lasts 1.2 s ' + JSON.stringify(t));
+  // once per session: the same tab never sees it again
+  await page.reload();
+  await page.waitForFunction(() => window.__cf && window.__cf.game, null, { timeout: 15000 });
+  const b = await G(page, () => ({ open: window.__cf.introOpen, hidden: document.getElementById('intro').classList.contains('hidden') }));
+  assert(!b.open && b.hidden, 'no second intro in the same session ' + JSON.stringify(b));
+  assert(errors.length === 0, errors.join(' | '));
+  await ctx.close();
+});
+
+await test('v1.3.1 save storage: localStorage is read when the SDK data module answers null, and every write hits both', async () => {
+  const { page, ctx } = await open();
+  const r = await G(page, () => {
+    const sdk = window.__cf.sdk;
+    const calls = [];
+    sdk.real = true;
+    sdk.sdk.data = { getItem: () => null, setItem: (k, v) => calls.push(k + '=' + v), removeItem() { } };
+    localStorage.setItem('cf.test.key', 'local-value');
+    const read = sdk.getItem('cf.test.key');
+    sdk.setItem('cf.test.key', 'both');
+    const localAfterWrite = localStorage.getItem('cf.test.key');
+    // an SDK copy wins over the local mirror and is mirrored back
+    sdk.sdk.data.getItem = () => 'from-account';
+    localStorage.setItem('cf.test.key', 'stale');
+    const read2 = sdk.getItem('cf.test.key');
+    return { read, localAfterWrite, calls, read2, mirrored: localStorage.getItem('cf.test.key') };
+  });
+  assert(r.read === 'local-value', 'fallback reads localStorage when the SDK returns null: ' + r.read);
+  assert(r.calls.includes('cf.test.key=both') && r.localAfterWrite === 'both', 'write goes to the SDK and localStorage ' + JSON.stringify(r));
+  assert(r.read2 === 'from-account' && r.mirrored === 'from-account', 'account copy wins and refreshes the mirror ' + JSON.stringify(r));
   await ctx.close();
 });
 
