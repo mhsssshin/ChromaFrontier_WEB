@@ -82,7 +82,7 @@ npm test             # headless Playwright QA against dist/ (needs `npx playwrig
 npm run balance      # bots play the real simulation (casual + reasonable), prints the wave distribution per meta level/map
 ```
 
-`npm test` takes ~6 min (the 75 s soak included). In a sandbox with a 2-minute command limit run it in chunks, e.g. `ONLY='^(boots|tutorial)' REPORT=/tmp/r1.json npm test`.
+`npm test` takes ~6 min (the 75 s soak included). In a sandbox with a 5-minute command limit run it in chunks: `RANGE=1-24 npm test` / `RANGE=25-47 npm test`, or `ONLY='^(boots|tutorial)' REPORT=/tmp/r1.json npm test`.
 
 Useful URL flags (dev/QA only):
 

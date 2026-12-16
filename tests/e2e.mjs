@@ -21,7 +21,12 @@ const SDK_JS = existsSync(SDK_FILE) ? readFileSync(SDK_FILE, 'utf8') : null;
 
 const results = [];
 const ONLY = process.env.ONLY ? new RegExp(process.env.ONLY, 'i') : null;
+// RANGE=1-24 runs only that slice of the suite (the sandbox has a 5-minute command limit)
+const RANGE = process.env.RANGE ? process.env.RANGE.split('-').map(Number) : null;
+let testIdx = 0;
 async function test(name, fn) {
+  testIdx++;
+  if (RANGE && (testIdx < RANGE[0] || testIdx > (RANGE[1] || RANGE[0]))) return;
   if (ONLY && !ONLY.test(name)) return;
   const t0 = Date.now();
   try { await fn(); results.push({ name, ok: true, ms: Date.now() - t0 }); console.log('PASS', name); }
