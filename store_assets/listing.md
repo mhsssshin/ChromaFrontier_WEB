@@ -74,7 +74,7 @@ The covers are 3D neon key art (the four color prism towers, their laser beams a
 ## Preview videos (in this folder)
 | File | Size | Content |
 |---|---|---|
-| preview_landscape_1920x1080.mp4 | 1920×1080, 18.3 s, 30 fps, no audio | Cover first frame → ★2 AMP onto ★2 AMP (tier-merge preview label) → Y★3 + B★3 fuse to Green → a locked corner tile bought open with gold and built on → the ★2 MNT module bought from the 3-slot market and its conduit beams lighting up three neighbours → Bulwark boss kill (BOSS DOWN) → O★4 + B★4 fuse into a White ultimate → the next boss walking in under heavy fire |
-| preview_portrait_1080x1620.mp4 | 1080×1620 (2:3), 18.3 s, 30 fps, no audio | Same v1.3 Iron Grid scenario in the portrait layout |
+| preview_landscape_1920x1080.mp4 | 1920×1080, 17.8 s, 30 fps, no audio | New illustrated key art cover (1.1 s static + fade) → ★2 AMP onto ★2 AMP (tier-merge preview label) → Y★3 + B★3 fuse to Green → a locked corner tile bought open with gold and built on → the ★2 MNT module bought from the 3-slot market and its conduit beams lighting up three neighbours → Bulwark boss kill (BOSS DOWN) → O★4 + B★4 fuse into a White ultimate → the next boss walking in under heavy fire |
+| preview_portrait_1080x1620.mp4 | 1080×1620 (2:3), 17.8 s, 30 fps, no audio | New illustrated key art cover (1.1 s static + fade) → same v1.3 Iron Grid scenario in the portrait layout |
 
-> Both videos are v1.3 (Iron Grid) footage: support modules AMP/REL/MNT with live conduit beams, the 3-slot tactical market, a locked prism tile being bought open, a boss kill and a White ultimate fusion. Recorded with `scripts/record_preview_v13.mjs` (virtual 30 fps clock over the `?test=1` hooks).
+> Both videos are v1.3 (Iron Grid) footage: support modules AMP/REL/MNT with live conduit beams, the 3-slot tactical market, a locked prism tile being bought open, a boss kill and a White ultimate fusion. Recorded with `scripts/record_preview_v13.mjs` (virtual 30 fps clock over the `?test=1` hooks). The 1.1 s intro of both was swapped to the new illustrated key art (title only, no subtitle/tagline) on 2026-12-16 with `scripts/swap_preview_intro.sh`.
