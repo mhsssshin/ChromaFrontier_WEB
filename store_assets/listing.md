@@ -7,7 +7,7 @@ Chroma Frontier: Color-Mixing Merge Defense
 Merge and mix fire, water and lightning elementals into new colors, hit each invader's color weakness and beat shifting bosses in this merge defense.
 
 ## Description
-The world has lost its color, and grey invaders are marching on your Prism Core. Summon random primary-color elementals onto a 5×5 grid and drag them together to defend it.
+Chroma Frontier is a color-mixing merge tower defense: the world has lost its color, and grey invaders are marching on your Prism Core. Summon random primary-color elementals onto a 5×5 grid and drag them together to defend it.
 
 - **Same color, same tier → Tier Up.** Red + Red = a stronger Red. Five tiers per color.
 - **Two different primaries → Color Fusion.** Red + Yellow = Orange (chain explosions that stun), Blue + Yellow = Green (acid that melts armor and spreads), Red + Blue = Purple (a black hole that drags enemies back).
