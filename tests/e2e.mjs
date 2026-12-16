@@ -1194,6 +1194,43 @@ await test('v1.3.1 save storage: localStorage is read when the SDK data module a
   await ctx.close();
 });
 
+await test('v1.3.2 HUD: the Wave/BOSS pill never overflows or touches the core/gold pills (390x844, 360x640, 320x568; EN + KO)', async () => {
+  for (const locale of ['en-US', 'ko-KR']) {
+    for (const vp of [{ width: 390, height: 844 }, { width: 360, height: 640 }, { width: 320, height: 568 }]) {
+      const ctx = await browser.newContext({ locale, viewport: vp, hasTouch: true, isMobile: true, deviceScaleFactor: 1 });
+      await ctx.route('https://sdk.crazygames.com/**', r => r.abort());
+      await ctx.route(/crazygames\.com\/(?!crazygames-sdk)/, r => r.abort());
+      const page = await ctx.newPage();
+      await page.addInitScript(() => localStorage.clear());
+      await page.goto(BASE + '?nosdk=1&test=1');
+      await page.waitForFunction(() => window.__cf && window.__cf.game, null, { timeout: 15000 });
+      await page.evaluate(() => { window.__cf.closeIntro(); window.__cf.S.tut = 0; });
+      for (const wave of [5, 100]) {
+        await page.evaluate(w => { window.__cf.setWave(w); window.__cf.leak(10); window.__cf.gold(76); }, wave);
+        await page.waitForTimeout(300);
+        const r = await page.evaluate(() => {
+          const hud = document.getElementById('hud');
+          const kids = [...hud.children].filter(e => !e.classList.contains('spacer') && getComputedStyle(e).display !== 'none');
+          // layout boxes, not painted ones: the core "hit" and gold "bump" animations scale the pill for a moment
+          const boxes = kids.map(e => ({ cls: e.className || e.id, l: e.offsetLeft, r: e.offsetLeft + e.offsetWidth, over: e.scrollWidth - e.clientWidth }));
+          const overlaps = [];
+          for (let i = 1; i < boxes.length; i++) if (boxes[i].l < boxes[i - 1].r - 0.5) overlaps.push(boxes[i - 1].cls + '->' + boxes[i].cls);
+          const last = boxes.length ? boxes[boxes.length - 1] : { r: 0 };
+          return { label: document.getElementById('waveTxt').textContent, boss: document.querySelector('.pill.wave').classList.contains('boss'), boxes, overlaps, overflow: boxes.filter(b => b.over > 0).map(b => b.cls + '+' + b.over), vw: innerWidth, lastRight: last.r + hud.offsetLeft, hudScroll: hud.scrollWidth - hud.clientWidth };
+        });
+        const tag = `${locale} ${vp.width}x${vp.height} wave ${wave}`;
+        assert(/BOSS|보스/.test(r.label), tag + ' boss label ' + r.label);
+        assert(r.boss, tag + ' boss pill styling');
+        assert(r.overflow.length === 0, tag + ' pill content wider than its box ' + JSON.stringify(r.overflow));
+        assert(r.overlaps.length === 0, tag + ' hud pills overlap ' + JSON.stringify(r.overlaps));
+        assert(r.lastRight <= r.vw + 0.5 && r.hudScroll <= 0, tag + ' hud row runs past the screen ' + JSON.stringify({ lastRight: r.lastRight, vw: r.vw, hudScroll: r.hudScroll }));
+      }
+      await page.screenshot({ path: `${SHOTS}/hud_boss_${locale}_${vp.width}x${vp.height}.png` });
+      await ctx.close();
+    }
+  }
+});
+
 await test('soak: 75s at 2x with bot merges, no errors, stable frame loop', async () => {
   const { page, errors, ctx } = await open({ query: '?nosdk=1&test=1' });
   await G(page, () => {

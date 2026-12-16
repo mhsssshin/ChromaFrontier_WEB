@@ -1,7 +1,7 @@
 {
   "name": "chroma-frontier-web",
   "private": true,
-  "version": "1.3.1",
+  "version": "1.3.2",
   "description": "Chroma Frontier: Color-Mixing Merge Defense (HTML5, CrazyGames SDK v3)",
   "type": "module",
   "scripts": {

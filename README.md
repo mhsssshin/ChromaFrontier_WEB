@@ -15,6 +15,14 @@ It is a web reimagining of the original *Chroma Frontier* (R/B/Y element identit
 | **Maps + Daily Challenge** | **Chroma Shifter boss** | **Game over: cause, missions, unlocks** |
 | ![](docs/screens/desktop_maps_daily.jpg) | ![](docs/screens/desktop_boss_shifter.jpg) | ![](docs/screens/mobile_game_over.jpg) |
 
+## v1.3.2 (top-bar HUD on phones)
+
+- **The wave pill stopped spilling over its neighbours.** On a 390-wide phone the `Wave 5 · BOSS` / `웨이브 5 · 보스` pill was a flex item that shrank below its text, so the label ran out of the rounded border and printed across the core-HP pill. HUD items now keep their own content width (no shrink), the label is never truncated, and the type scale is capped against the viewport (`#hud { font-size: min(1em, 3.4vw) }`), so `Wave 100 · BOSS` and `웨이브 100 · 보스` stay inside the pill down to 320 px.
+- **Portrait wave progress moved onto the pill itself** as a thin underline (yellow→red gradient), which frees the ~36 px the inline bar used to take and is still readable mid-wave.
+- **AUTO-WAVE chip is compact in portrait** (`AUTO: ON` / `자동: 켜짐` instead of `AUTO-WAVE: ON` / `자동 웨이브: 켜짐`); desktop keeps the long label.
+- **Sound and pause buttons** keep a fixed tap size (`2.2rem`) independent of the HUD text scale.
+- Verified at 390×844, 360×640, 412×915 and 320×568 (EN + KO, waves 1/5/15/100/1000 — 18 px of clearance left in the worst case), 844×390 and 720×360 landscape, and 1280×720: no pill content wider than its box, no overlap, nothing past the screen edge. New e2e `v1.3.2 HUD: the Wave/BOSS pill never overflows …`.
+
 ## v1.3.1 (first 60 seconds + D1)
 
 - **First-run goal card**: the very first run opens one 3-step card (grey invaders → the Prism Core, same colour = upgrade / different colour = evolve, drag to merge) with today's Daily Challenge underneath. The wave countdown is frozen (`prepPaused`) while it is up, a tap closes it immediately, otherwise it leaves after 3 s, and the guided finger starts only afterwards.
@@ -77,7 +85,7 @@ It is a web reimagining of the original *Chroma Frontier* (R/B/Y element identit
 ```bash
 npm install
 npm run dev          # http://localhost:5173  (real SDK runs in "local" mode on localhost)
-npm run build        # typecheck -> dist/ -> release/chroma-frontier-web-v1.3.1.zip
+npm run build        # typecheck -> dist/ -> release/chroma-frontier-web-v1.3.2.zip
 npm test             # headless Playwright QA against dist/ (needs `npx playwright install chromium`)
 npm run balance      # bots play the real simulation (casual + reasonable), prints the wave distribution per meta level/map
 ```
@@ -155,7 +163,7 @@ Technical (verified, see `tests/QA_CHECKLIST.md`):
 - [x] Pause on tab hide / blur, plus an iOS `AudioContext.resume()` on `touchend`.
 
 What **you** need to do in the [Developer Portal](https://developer.crazygames.com/):
-1. Create the game → upload `release/chroma-frontier-web-v1.3.1.zip` as **HTML5** (index.html at the zip root) or the single-file build `release/chroma-frontier-single.html` (built with `python3 scripts/bundle_single.py dist`).
+1. Create the game → upload `release/chroma-frontier-web-v1.3.2.zip` as **HTML5** (index.html at the zip root) or the single-file build `release/chroma-frontier-single.html` (built with `python3 scripts/bundle_single.py dist`).
 2. Settings: orientation **both**, mobile **yes**; **Progress save: "Yes, using the Data module"**.
 3. Paste the description/controls/tags from `store_assets/listing.md`; upload the 3 covers (1920×1080, 800×1200, 800×800) and the 2 preview videos (`preview_landscape_1920x1080.mp4`, `preview_portrait_1080x1620.mp4`).
 4. Record 2 preview videos (15–20 s, no sound, no cursor): landscape 1080p 16:9 and portrait 1080p 2:3. Tip: play at 1.5x, show a merge → fusion → boss kill → skill pick.

@@ -30,19 +30,23 @@ button:disabled { cursor: default; }
 .ic-home { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M3 11l9-8 9 8v10h-6v-6H9v6H3z' fill='%23fff'/%3E%3C/svg%3E"); }
 
 /* ---------- HUD ---------- */
-#hud { position: absolute; left: 0; right: 0; top: 0; display: flex; align-items: center; gap: 0.5em; padding: 0 0.6em; pointer-events: none; z-index: 5; }
-#hud > * { pointer-events: auto; }
-.spacer { flex: 1; pointer-events: none !important; }
+/* v1.3.2: the HUD row never lets a pill spill into its neighbour. Every item keeps its own
+   content width (no flex shrink), and the type scale is capped against the viewport width so a
+   long "Wave 100 · BOSS" / "웨이브 100 · 보스" pill still fits beside the core and gold pills. */
+#hud { position: absolute; left: 0; right: 0; top: 0; display: flex; align-items: center; gap: 0.5em; padding: 0 0.6em; pointer-events: none; z-index: 5; font-size: min(1em, 3.4vw); }
+#hud > * { pointer-events: auto; flex: 0 0 auto; }
+.spacer { flex: 1 1 auto; pointer-events: none !important; }
 .pill { display: flex; align-items: center; gap: 0.35em; background: #0d0b1fcc; border: 2px solid #ffffff22; border-radius: 999px; padding: 0.2em 0.75em; font-size: 1.15em; white-space: nowrap; }
-.pill.wave { min-width: 7.5em; }
-.pill.wave .bar { flex: 1; height: 0.45em; border-radius: 1em; background: #ffffff22; overflow: hidden; min-width: 3em; }
+.pill.wave { position: relative; min-width: 7.5em; }
+.pill.wave > #waveTxt { flex: none; }
+.pill.wave .bar { flex: 1 1 3em; height: 0.45em; border-radius: 1em; background: #ffffff22; overflow: hidden; min-width: 3em; }
 #waveBar { height: 100%; width: 0; background: linear-gradient(90deg, #ff4b4b, #ffd23c, #3c8cff); transition: width .2s; }
 .pill.wave.boss { border-color: #ff4d7a; box-shadow: 0 0 12px #ff4d7a88; }
 .pill.core.hit { animation: hit .35s; }
 @keyframes hit { 0%,100% { transform: none } 30% { transform: scale(1.25); background: #ff4b4b } }
 .pill.gold.bump { animation: bump .25s; }
 @keyframes bump { 50% { transform: scale(1.15) } }
-.ibtn { width: 2.4em; height: 2.4em; border-radius: 50%; background: #0d0b1fcc; border: 2px solid #ffffff33; display: grid; place-items: center; font-size: 1em; padding: 0; }
+.ibtn { width: 2.2rem; height: 2.2rem; border-radius: 50%; background: #0d0b1fcc; border: 2px solid #ffffff33; display: grid; place-items: center; font-size: 1em; padding: 0; }
 .ibtn .ic { width: 1.3em; height: 1.3em; }
 .ibtn:active { transform: scale(.92); }
 
@@ -87,9 +91,13 @@ button:disabled { cursor: default; }
 .port #breakBar { position: absolute; left: 0; right: 0; bottom: calc(100% + 0.5em); flex-direction: row; }
 .port #breakBar .btn { flex: 1; font-size: 0.85em; }
 #btnSkipTut { z-index: 6; font-size: 0.8em; padding: 0.26em 0.6em; min-height: 0; align-self: center; background: linear-gradient(#4a4f7c, #33365e); box-shadow: 0 0.15em 0 #1d1e3a, inset 0 1px 0 #ffffff33; }
-.port #hud { gap: 0.35em; padding: 0 0.4em; }
-.port .pill { font-size: 1.05em; padding: 0.18em 0.55em; }
-.port .pill.wave { min-width: 5.6em; }
+/* portrait phones: the wave progress moves onto the pill's own underline, so the label takes the
+   full width it needs and nothing is left to squeeze the core/gold pills or the sound buttons */
+.port #hud { gap: 0.26em; padding: 0 0.32em; }
+.port .pill { font-size: 0.95em; padding: 0.2em 0.42em; }
+.port .pill.wave { min-width: 4.6em; justify-content: center; padding-bottom: 0.4em; }
+.port .pill.wave .bar { position: absolute; left: 0.6em; right: 0.6em; bottom: 0.26em; height: 0.16em; flex: none; min-width: 0; }
+.port .pill.wave.boss { box-shadow: 0 0 9px #ff4d7a88; }
 
 /* ---------- v1.2 right-hand intel panel (fills the column during waves) ---------- */
 .intel { display: flex; flex-direction: column; gap: 0.3em; }
@@ -248,7 +256,7 @@ img.mini { width: 1.3em; height: 1.3em; vertical-align: -0.3em; }
 .btn.auto { font-size: 0.72em; padding: 0.28em 0.6em; min-height: 0; background: linear-gradient(#36d36a, #1f9a4a); box-shadow: 0 0.15em 0 #0c5a2c; white-space: nowrap; }
 .btn.auto.off { background: linear-gradient(#ff7a59, #c43b4e); box-shadow: 0 0.15em 0 #6a1f2a; }
 #controls > .btn.auto { align-self: stretch; }
-.port #hud .btn.auto { font-size: 0.68em; padding: 0.24em 0.45em; }
+.port #hud .btn.auto { font-size: 0.68em; padding: 0.22em 0.42em; }
 .brk .intel { display: none; }
 .btn.next.fight { background: linear-gradient(#ff7a59, #e0405f); color: #fff; box-shadow: 0 0.25em 0 #8a1f3a; animation: pulse 1s infinite; }
 /* every rewarded button carries a video icon (.ic-ad) and an "Ad" label */

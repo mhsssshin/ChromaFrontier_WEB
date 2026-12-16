@@ -355,7 +355,7 @@ function updateHUD(force = false) {
   const auto = $('btnAuto');
   auto.classList.toggle('hidden', game.wave < 2 || game.over);
   auto.classList.toggle('off', !game.autoWave);
-  const al = `${t('autoWave')}: ${game.autoWave ? t('autoOn') : t('autoOff')}`;
+  const al = `${document.body.classList.contains('port') ? t('autoWaveShort') : t('autoWave')}: ${game.autoWave ? t('autoOn') : t('autoOff')}`;
   if (auto.textContent !== al) auto.textContent = al;
   renderMarket();
   updateIntel();

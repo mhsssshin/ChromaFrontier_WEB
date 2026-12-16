@@ -1,212 +1,247 @@
 {
-  "date": "2026-12-12T13:41:46.676Z",
-  "passed": 41,
-  "total": 41,
+  "date": "2026-12-17T01:06:27.659460",
+  "passed": 48,
+  "total": 48,
   "results": [
     {
       "name": "boots straight into wave 1 with no console errors (desktop 1216x684)",
       "ok": true,
-      "ms": 5214
+      "ms": 5466
     },
     {
       "name": "tutorial: first merge < 5s, two guided summons (Yellow, Red), then a guided first fusion (Orange)",
       "ok": true,
-      "ms": 4086
+      "ms": 3174
     },
     {
       "name": "merge rules: fusion (R+Y=O), prism (O+B=W, O+G=K), joker, invalid swap",
       "ok": true,
-      "ms": 580
+      "ms": 179
     },
     {
       "name": "waves progress and every 5th wave is a boss; boss kill -> happytime -> midgame -> 3 skill cards",
       "ok": true,
-      "ms": 37321
+      "ms": 37369
     },
     {
       "name": "rewarded 2x speed during wave break: mutes during ad, grants 3 min of 2x",
       "ok": true,
-      "ms": 9959
+      "ms": 9710
     },
     {
       "name": "v1.2 ad failure (unfilled): the first offer is granted free, then ad CTAs are withdrawn (no dead buttons)",
       "ok": true,
-      "ms": 9469
+      "ms": 9116
     },
     {
       "name": "adblock: rewarded buttons marked blocked and give no reward; game fully playable",
       "ok": true,
-      "ms": 8494
+      "ms": 8338
     },
     {
       "name": "game over -> shards saved -> revive (rewarded) -> game over again -> play again (midgame) resets run",
       "ok": true,
-      "ms": 17039
+      "ms": 14529
     },
     {
       "name": "meta upgrades: buy with shards, persists across reload, applies to the next run",
       "ok": true,
-      "ms": 1367
+      "ms": 619
     },
     {
       "name": "pause on blur/visibility; tap to resume; pause menu stops gameplay",
       "ok": true,
-      "ms": 3650
+      "ms": 3252
     },
     {
       "name": "language: English by default, Korean toggle in settings persists",
       "ok": true,
-      "ms": 2884
+      "ms": 2118
     },
     {
       "name": "SDK muteAudio setting is respected (?muteAudio=true)",
       "ok": true,
-      "ms": 575
+      "ms": 182
     },
     {
       "name": "mobile portrait 390x844: touch drag merges, summon tap works, no overflow",
       "ok": true,
-      "ms": 5053
+      "ms": 5011
     },
     {
       "name": "mobile landscape 800x450 and tablet 1080x607 layouts",
       "ok": true,
-      "ms": 8295
+      "ms": 7571
     },
     {
       "name": "desktop iframe sizes (907x510 inside an iframe, 1920x1080)",
       "ok": true,
-      "ms": 7427
+      "ms": 9684
     },
     {
       "name": "real CrazyGames SDK (local environment on localhost): init, events, rewarded ad callbacks never freeze the game",
       "ok": true,
-      "ms": 13931
+      "ms": 13517
     },
     {
       "name": "color affinity: weak x2 (complement), resist x0.5 (own color), WEAK label, lightning shatters shields, splitters split",
       "ok": true,
-      "ms": 512
+      "ms": 771
     },
     {
       "name": "bosses: King summons at 60%, Shifter changes color at 75%, Bulwark re-shields at 66%; boss rotation 5/10/15",
       "ok": true,
-      "ms": 1686
+      "ms": 1288
     },
     {
       "name": "maps: Crossing/Twin Gates lock behind progress, have path-blocked cells and Prism tiles; unlock via best wave",
       "ok": true,
-      "ms": 10679
+      "ms": 9340
     },
     {
       "name": "daily challenge: same seed/modifiers per day, deterministic waves, best + reward + streak saved",
       "ok": true,
-      "ms": 1343
+      "ms": 904
     },
     {
       "name": "save migration: a v1.0 save keeps shards/upgrades/best and gains maps + missions",
       "ok": true,
-      "ms": 901
+      "ms": 348
     },
     {
       "name": "skill cards show rarity + archetype; no midgame ad in the first 3 minutes of a session",
       "ok": true,
-      "ms": 6532
+      "ms": 6084
     },
     {
       "name": "mobile portrait 390x844: crested wave preview, skill cards and game-over sheet fit and stay readable",
       "ok": true,
-      "ms": 13659
+      "ms": 12688
     },
     {
       "name": "v1.1.1 mobile/foldable viewports in a CrazyGames-style iframe (resized after load): board, grid, HUD, pixels",
       "ok": true,
-      "ms": 12071
+      "ms": 7369
     },
     {
       "name": "v1.1.1 mid-game fold/unfold + GPU cache loss during BOSS DOWN -> next-wave banners: recovers, no black blobs, banners queued",
       "ok": true,
-      "ms": 8963
+      "ms": 7014
     },
     {
       "name": "v1.2 opening density: wave 1 is 14 foes at a <=0.6s spawn gap and 4 of them walk in immediately",
       "ok": true,
-      "ms": 2638
+      "ms": 2342
     },
     {
       "name": "v1.2 readable damage: chip damage folds into one running number and WEAK still prints once",
       "ok": true,
-      "ms": 506
+      "ms": 196
     },
     {
       "name": "v1.2 right-hand intel: next boss, wave count and kill combo during play",
       "ok": true,
-      "ms": 1576
+      "ms": 1107
     },
     {
       "name": "v1.2 skip button sits in the HUD, clear of the board; portrait HUD still fits",
       "ok": true,
-      "ms": 985
+      "ms": 347
     },
     {
       "name": "v1.2 game over: daily challenge card (seed + reward) starts today's seeded run in one tap",
       "ok": true,
-      "ms": 2573
+      "ms": 1538
     },
     {
       "name": "v1.2 no-ads game over offers a free revive instead of a dead ad button",
       "ok": true,
-      "ms": 10308
+      "ms": 9312
     },
     {
       "name": "v1.3 market: 3 slots, buying places the unit and charges gold, free reroll then gold reroll (15 + 3*wave)",
       "ok": true,
-      "ms": 13985
+      "ms": 9604
     },
     {
       "name": "v1.3 conduits: AMP +20% attack speed, REL copies Blue slow onto Red (35%), MNT pays wave-end gold",
       "ok": true,
-      "ms": 1356
+      "ms": 935
     },
     {
       "name": "v1.3 REL safety: adjacent relays never feed each other; conduits recompute only on board changes; frames stay smooth",
       "ok": true,
-      "ms": 3041
+      "ms": 2675
     },
     {
       "name": "v1.3 locked prism tiles: summons skip them, tap opens the unlock sheet, gold unlock (80 -> 160) gives +15% damage",
       "ok": true,
-      "ms": 1244
+      "ms": 1077
     },
     {
       "name": "v1.3 rewarded tile unlock: between waves only, at most 2 per run, Ad label on the button",
       "ok": true,
-      "ms": 9579
+      "ms": 9081
     },
     {
       "name": "v1.3 Basic Launch (adsDown): market reroll + tile unlock + supply drop fall back, no dead ad buttons",
       "ok": true,
-      "ms": 9200
+      "ms": 8890
     },
     {
       "name": "v1.3 save v2 -> v3: shards, upgrades, missions, maps and daily streak kept; blueprints + AUTO-WAVE added",
       "ok": true,
-      "ms": 824
+      "ms": 336
     },
     {
       "name": "v1.3 AUTO-WAVE: waves 1-2 flow on their own; OFF holds the break before wave 3+ until FIGHT WAVE",
       "ok": true,
-      "ms": 31429
+      "ms": 31255
     },
     {
       "name": "v1.3 Lucky Merge (seeded) + blueprints: chest cards, level-up with shards, +6% in the next run, x2 claim at game over",
       "ok": true,
-      "ms": 8826
+      "ms": 8192
+    },
+    {
+      "name": "v1.3.1 first run: goal card freezes the wave countdown, says the 3 basics, closes on tap, tutorial follows",
+      "ok": true,
+      "ms": 3768
+    },
+    {
+      "name": "v1.3.1 mobile 390x844: goal card + daily strip fit with no clipping (touch)",
+      "ok": true,
+      "ms": 2818
+    },
+    {
+      "name": "v1.3.1 opening safety: portal->core >= 4 s and waves 1-2 save the core once (heal + 5 s shield)",
+      "ok": true,
+      "ms": 414
+    },
+    {
+      "name": "v1.3.1 first fusion hint (5 s, once) and the wave-3 \"ready\" toast",
+      "ok": true,
+      "ms": 10668
+    },
+    {
+      "name": "v1.3.1 returning player: pre-run daily card once a session + a 1.2 s \"welcome back\" toast",
+      "ok": true,
+      "ms": 1313
+    },
+    {
+      "name": "v1.3.1 save storage: localStorage is read when the SDK data module answers null, and every write hits both",
+      "ok": true,
+      "ms": 196
+    },
+    {
+      "name": "v1.3.2 HUD: the Wave/BOSS pill never overflows or touches the core/gold pills (390x844, 360x640, 320x568; EN + KO)",
+      "ok": true,
+      "ms": 5023
     },
     {
       "name": "soak: 75s at 2x with bot merges, no errors, stable frame loop",
       "ok": true,
-      "ms": 83409
+      "ms": 83384
     }
   ]
 }
