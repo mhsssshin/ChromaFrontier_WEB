@@ -78,6 +78,17 @@ const EN = {
   goal2: 'Same color = upgrade · different color = evolve', goal3: 'Drag a tower onto another to merge',
   tapStart: 'Tap to start', autoFight: 'Your towers fight on their own now!', readyToast: 'You are ready! Keep the waves coming',
   welcomeBack: 'Welcome back · best wave {n}', backToday: 'Your best today: {n}', coreGuard: 'Core saved! Waves 1-2 cannot end a run',
+  // v1.4 desktop UX + D1 goal badge
+  kBuy: 'Buy', kSummon: 'Summon', kWave: 'Wave / Pause', kReroll: 'Reroll', kAuto: 'Auto', kCancel: 'Cancel', kSpeed: 'Speed',
+  nextWaveRow: 'Next: wave {n}', synergyRow: 'Grid links', noSynergy: 'No links yet',
+  goalUpg: '{n} more to {name}', goalUpgReady: 'Ready to buy: {name}', goalAllMax: 'Every upgrade maxed!', dailyResets: 'Daily resets in {t}',
+  // v1.4 optional online ranking
+  lbTitle: 'Ranking', lbModeAll: 'All', lbRank: '#', lbNick: 'Nickname', lbNickPh: 'Nickname (1-20)', lbSubmit: 'Post', lbSkip: 'Skip',
+  lbNotice: 'Only your nickname and this wave are saved, and only if you post.', lbLoading: 'Loading…',
+  lbOffline: 'Ranking unavailable right now · Your best: {n}', lbSent: 'Posted to the ranking!', lbSending: 'Posting…',
+  lbFail: 'Online posting failed. Your record stays on this device.', lbMyBest: 'Your best', lbEmpty: 'No records yet. Be the first!',
+  lbAsk: 'Post wave {n} to the ranking?', lbPostNow: 'Post to ranking (ends the run)', lbYou: 'You', lbRefresh: 'Refresh',
+  lbTop10: 'Top 10 cut: wave {n}', lbTop10Open: 'Top 10 has room: any wave gets in',
 };
 type Dict = typeof EN;
 const KO: Dict = {
@@ -157,6 +168,17 @@ const KO: Dict = {
   goal2: '같은 색 = 강화 · 다른 색 = 진화', goal3: '타워를 끌어다 다른 타워에 놓아 합치기',
   tapStart: '탭하면 바로 시작', autoFight: '이제 타워가 알아서 싸워요!', readyToast: '준비 완료! 웨이브가 계속 이어져요',
   welcomeBack: '다시 오셨네요 · 최고 웨이브 {n}', backToday: '오늘 최고: {n}', coreGuard: '코어를 지켰어요! 웨이브 1~2는 실패하지 않아요',
+  // v1.4 데스크톱 UX + D1 목표 배지
+  kBuy: '구매', kSummon: '소환', kWave: '웨이브/일시정지', kReroll: '새로고침', kAuto: '자동', kCancel: '취소', kSpeed: '속도',
+  nextWaveRow: '다음: 웨이브 {n}', synergyRow: '그리드 연결', noSynergy: '아직 연결 없음',
+  goalUpg: '{name}까지 {n} 남음', goalUpgReady: '지금 강화 가능: {name}', goalAllMax: '모든 강화 완료!', dailyResets: '일일 챌린지 초기화까지 {t}',
+  // v1.4 선택형 온라인 랭킹
+  lbTitle: '랭킹', lbModeAll: '전체', lbRank: '#', lbNick: '닉네임', lbNickPh: '닉네임 (1~20자)', lbSubmit: '등록', lbSkip: '건너뛰기',
+  lbNotice: '등록할 때만 닉네임과 이번 웨이브가 저장됩니다.', lbLoading: '불러오는 중…',
+  lbOffline: '지금은 랭킹을 불러올 수 없어요 · 내 최고 기록: {n}', lbSent: '랭킹 등록 완료!', lbSending: '등록 중…',
+  lbFail: '온라인 등록에 실패했어요. 기록은 기기에 남아 있어요.', lbMyBest: '내 최고 기록', lbEmpty: '아직 기록이 없어요. 첫 기록을 남겨 보세요!',
+  lbAsk: '웨이브 {n} 기록을 랭킹에 올릴까요?', lbPostNow: '랭킹 등록 (부활 없이 종료)', lbYou: '나', lbRefresh: '새로고침',
+  lbTop10: 'Top 10 진입: 웨이브 {n}', lbTop10Open: 'Top 10에 빈자리가 있어요: 어떤 기록이든 들어가요',
 };
 export const DICTS: Record<Lang, Dict> = { en: EN, ko: KO };
 let cur: Lang = 'en';

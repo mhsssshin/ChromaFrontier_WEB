@@ -15,6 +15,8 @@ interface SdkLike {
   init(): Promise<void>;
   game: {
     settings: { muteAudio?: boolean };
+    /** SDK v3: true when the game runs in CrazyGames' offline mode (known after init(), fixed for the session) */
+    isOfflineMode?: boolean;
     addSettingsChangeListener?(fn: (s: { muteAudio?: boolean }) => void): void;
     gameplayStart(): void; gameplayStop(): void; loadingStart(): void; loadingStop(): void; happytime(): void;
   };
@@ -80,6 +82,8 @@ class SdkWrap {
     try { this.adblock = await this.sdk.ad.hasAdblock(); } catch { this.adblock = false; }
   }
   get env() { return this.sdk.environment; }
+  /** CrazyGames offline mode (leaderboard requests are skipped; the stub is never "offline" by itself) */
+  get offline(): boolean { try { return this.real && !!this.sdk.game.isOfflineMode; } catch { return false; } }
   get muteAudio(): boolean { try { return !!this.sdk.game.settings?.muteAudio; } catch { return false; } }
   get locale(): string { try { return this.sdk.user?.systemInfo?.locale || navigator.language || 'en'; } catch { return 'en'; } }
   get deviceType(): string { try { return this.sdk.user?.systemInfo?.device?.type || 'desktop'; } catch { return 'desktop'; } }

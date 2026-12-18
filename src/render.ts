@@ -16,6 +16,8 @@ export interface DragInfo { from: number; sx: number; sy: number; over: number }
 export interface ViewState {
   drag: DragInfo | null;
   selected: number;
+  /** v1.4 desktop: cell under the mouse (-1 = none); shows its range and, with a tower selected, the merge preview */
+  hover?: number;
   finger: { a: number; b: number } | null;
   fingerPt: { x: number; y: number } | null;
   paused: boolean;
@@ -456,37 +458,44 @@ export class Renderer {
       g.globalAlpha = 1;
     }
 
-    // selected range
-    if (vs.selected >= 0 && game.grid[vs.selected]) {
-      const u = game.grid[vs.selected]!;
-      const [x, y] = cellCenter(vs.selected);
-      const r = Math.min(game.unitRange(u, vs.selected), 12);
+    // selected range (v1.4: plus the hovered tower's range on desktop, drawn lighter)
+    const hov = vs.hover ?? -1;
+    const rangeAt = (idx: number, strong: boolean) => {
+      const u = game.grid[idx]; if (!u) return;
+      const [x, y] = cellCenter(idx);
+      const r = Math.min(game.unitRange(u, idx), 12);
+      const c = u.col === 'J' ? '#ffffff' : HEX[u.col];
       g.beginPath(); g.arc(this.wx(x), this.wy(y), r * cs, 0, 7);
-      g.fillStyle = (u.col === 'J' ? '#ffffff' : HEX[u.col]) + '22'; g.fill();
-      g.setLineDash([6, 6]); g.lineWidth = 2; g.strokeStyle = (u.col === 'J' ? '#ffffff' : HEX[u.col]) + 'aa'; g.stroke(); g.setLineDash([]);
-    }
+      g.fillStyle = c + (strong ? '22' : '14'); g.fill();
+      g.setLineDash([6, 6]); g.lineWidth = strong ? 2 : 1.5; g.strokeStyle = c + (strong ? 'aa' : '77'); g.stroke(); g.setLineDash([]);
+    };
+    if (vs.selected >= 0 && game.grid[vs.selected]) rangeAt(vs.selected, true);
+    if (!vs.drag && hov >= 0 && hov !== vs.selected && game.grid[hov] && vs.selected < 0) rangeAt(hov, false);
 
-    // drag target highlights
-    if (vs.drag) {
-      const a = game.grid[vs.drag.from];
+    // drag target highlights (v1.4: a selected tower previews its drop on the hovered cell the same way)
+    const pv: { from: number; over: number } | null = vs.drag
+      ? { from: vs.drag.from, over: vs.drag.over }
+      : vs.selected >= 0 && game.grid[vs.selected] && hov >= 0 && hov !== vs.selected ? { from: vs.selected, over: hov } : null;
+    if (pv) {
+      const a = game.grid[pv.from];
       for (let i = 0; i < game.grid.length; i++) {
-        if (i === vs.drag.from) continue;
+        if (i === pv.from) continue;
         const b = game.grid[i];
         const [x, y] = cellCenter(i);
         const res = a && b ? mergeResult(a.col, a.tier, b.col, b.tier) : null;
         if (res) {
           const pulse = 0.6 + 0.4 * Math.sin(this.t * 10);
           rr(g, this.wx(x - 0.48), this.wy(y - 0.48), cs * 0.96, cs * 0.96, cs * 0.18);
-          g.lineWidth = 3 + (i === vs.drag.over ? 3 : 0); g.strokeStyle = res.col === 'W' || res.col === 'J' ? '#ffffff' : HEX[res.col];
+          g.lineWidth = 3 + (i === pv.over ? 3 : 0); g.strokeStyle = res.col === 'W' || res.col === 'J' ? '#ffffff' : HEX[res.col];
           g.globalAlpha = pulse; g.stroke(); g.globalAlpha = 1;
-        } else if (i === vs.drag.over) {
+        } else if (i === pv.over) {
           rr(g, this.wx(x - 0.48), this.wy(y - 0.48), cs * 0.96, cs * 0.96, cs * 0.18);
           g.lineWidth = 2; g.strokeStyle = game.locked[i] || game.blocked[i] ? '#ff6b6b88' : '#ffffff66'; g.stroke();
         }
       }
-      if (a && vs.drag.over >= 0 && vs.drag.over !== vs.drag.from && !game.locked[vs.drag.over] && !game.blocked[vs.drag.over]) {
-        const b = game.grid[vs.drag.over];
-        if (!b || !mergeResult(a.col, a.tier, b.col, b.tier)) this.drawSynergyPreview(game, a.col, a.tier, vs.drag.from, vs.drag.over);
+      if (a && pv.over >= 0 && pv.over !== pv.from && !game.locked[pv.over] && !game.blocked[pv.over]) {
+        const b = game.grid[pv.over];
+        if (!b || !mergeResult(a.col, a.tier, b.col, b.tier)) this.drawSynergyPreview(game, a.col, a.tier, pv.from, pv.over);
       }
     }
 
@@ -576,15 +585,18 @@ export class Renderer {
     this.txts = this.txts.filter(t => t.t < t.dur);
     this.drawBanner(dt);
 
-    // dragged unit on top
+    // dragged unit on top (v1.4: the merge / fusion preview also follows a click-selected tower)
     if (vs.drag) {
       const u = game.grid[vs.drag.from];
       if (u) this.drawUnit(u.col, u.tier, vs.drag.sx, vs.drag.sy + cs * 0.2, cs * 1.2, 0, 0, u.id);
-      if (u && vs.drag.over >= 0 && game.grid[vs.drag.over]) {
-        const b = game.grid[vs.drag.over]!;
+    }
+    if (pv) {
+      const u = game.grid[pv.from];
+      if (u && pv.over >= 0 && game.grid[pv.over]) {
+        const b = game.grid[pv.over]!;
         const res = mergeResult(u.col, u.tier, b.col, b.tier);
         if (res) {
-          const [x, y] = this.cellScreen(vs.drag.over);
+          const [x, y] = this.cellScreen(pv.over);
           g.globalAlpha = 0.85;
           this.drawUnit(res.col, res.tier, x + cs * 0.55, y - cs * 0.55, cs * 0.55, 0, 0.6, 0);
           g.globalAlpha = 1;

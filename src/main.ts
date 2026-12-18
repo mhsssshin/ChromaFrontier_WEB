@@ -4,6 +4,7 @@ import { AUDIO } from './audio';
 import { loadAssets, unitIconURL, IMG, UNIT_W, UNIT_H } from './assets';
 import { save, loadSave, writeSave } from './save';
 import { t, tf, setLang, getLang, Lang } from './i18n';
+import { Leaderboard, browserLbHost, modeFor, LbMode, LB_MODES, cleanNickname, loadNick, storeNick, NICK_MAX, LbRow } from './leaderboard';
 import { Game, Ev, WORLD_W, WORLD_H, RunOpts, COLS, ROWS, cellCenter, buildPath } from './sim';
 import { Renderer, ViewState, supportIconURL } from './render';
 import {
@@ -49,11 +50,23 @@ const S = {
   runBp: {} as Record<string, number>, // blueprint cards earned this run (the x2 claim doubles them)
   prepHinted: false,
   marketDown: false,
+  // v1.4 optional online ranking: one post per run, only at the final game over
+  lb: 'none' as 'none' | 'ask' | 'sending' | 'sent' | 'failed' | 'skipped',
+  lbDraft: '',
+  /** the player chose "post to ranking" at a game over that still offered a revive: the run ends here */
+  reviveForfeit: false,
+  lbMine: null as { nickname: string; wave: number; mode: string } | null,
 };
+let LB: Leaderboard;
 const DAILY_REWARD = 40;
 let game: Game;
 let R: Renderer;
-const vs: ViewState = { drag: null, selected: -1, finger: null, fingerPt: null, paused: false };
+const vs: ViewState = { drag: null, selected: -1, hover: -1, finger: null, fingerPt: null, paused: false };
+/** v1.4 desktop: a mouse (pointer: fine) or a wide view gets click-select -> click-place / merge */
+const FINE = matchMedia('(pointer: fine)');
+function clickPlaceOn() { return FINE.matches || viewSize().W >= 900; }
+/** the key hint bar: mouse + landscape + at least 900 px wide (never on phones) */
+function keyHintsOn() { return FINE.matches && land && viewSize().W >= 900; }
 let land = true;
 
 // ------------------------------------------------------------------ boot
@@ -70,6 +83,7 @@ async function boot() {
   AUDIO.sdkMute = SDK.muteAudio;
   SDK.muteListeners.push(m => { AUDIO.sdkMute = m; AUDIO.apply(); refreshMute(); });
 
+  LB = new Leaderboard(browserLbHost(SDK, TEST && qs.get('lb') === 'on'));
   R = new Renderer($<HTMLCanvasElement>('cv'));
   buildStaticUI();
   layout();
@@ -117,9 +131,10 @@ function newRun(first = false, run: { map?: string; daily?: boolean } = { map: S
   S.doubled = false; S.shardsAwarded = 0; S.lastEarned = 0; S.adJokerReadyAt = 0;
   S.runMissions = []; S.dailyRewardThisRun = false; S.runRecorded = false; unlockedBefore = [];
   S.supplyReadyWave = 0; S.mktAdWave = -1; S.runBp = {}; S.prepHinted = false;
+  S.lb = 'none'; S.reviveForfeit = false;
   game.autoWave = save.settings.autoWave !== false;
   S.prevBest = run.daily ? (save.daily.date === dateKey() ? save.daily.best : 0) : (save.maps[game.map.id]?.best || 0);
-  vs.selected = -1; vs.drag = null;
+  vs.selected = -1; vs.drag = null; vs.hover = -1;
   R.parts = []; R.anims = []; R.lines = []; R.txts = []; R.decals = [];
   R.labels = { weak: t('lbl_weak'), resist: t('lbl_resist'), shift: t('lbl_shift'), shield: t('lbl_shield'), summon: t('lbl_summon'), lucky: t('lucky') };
   S.tut = save.tutorialDone ? 0 : 1;
@@ -168,11 +183,18 @@ function layout() {
     const leftW = Math.round(Math.min(W * 0.21, u * 13.5));
     const rightW = Math.round(Math.min(W * 0.23, u * 14.5));
     const availW = W - leftW - rightW - pad * 4;
-    const availH = H - hudH - pad * 2;
+    // v1.4 desktop: the key hint bar gets its own strip under the board, so it never covers a tile
+    const kh = $('keyhints');
+    const hintOn = keyHintsOn();
+    const hintH = hintOn ? Math.round(Math.max(18, u * 1.25)) : 0;
+    const availH = H - hudH - pad * 2 - (hintOn ? hintH + pad : 0);
     cs = Math.min(availW / WORLD_W, availH / WORLD_H);
     const bw = cs * WORLD_W;
     bx = leftW + pad * 2 + (availW - bw) / 2;
     by = hudH + pad + (availH - cs * WORLD_H) / 2;
+    kh.classList.toggle('hidden', !hintOn);
+    document.body.classList.toggle('kb', hintOn);
+    if (hintOn) Object.assign(kh.style, { left: (leftW + pad * 2) + 'px', width: availW + 'px', top: (H - pad - hintH) + 'px', height: hintH + 'px', fontSize: Math.max(11, Math.min(14, hintH * 0.62)) + 'px' });
     Object.assign(rec.style, { left: pad + 'px', top: hudH + pad + 'px', width: leftW + 'px', height: (H - hudH - pad * 2) + 'px' });
     rec.style.setProperty('--ri', Math.floor(Math.min((H - hudH - pad * 2) / 12.2, (leftW - pad) / 5.6)) + 'px');
     Object.assign(ctl.style, { left: (W - rightW - pad) + 'px', top: hudH + pad + 'px', width: rightW + 'px', height: (H - hudH - pad * 2) + 'px' });
@@ -181,6 +203,7 @@ function layout() {
     mkt.removeAttribute('style');
     if (auto.parentElement !== ctl) ctl.insertBefore(auto, ctl.firstChild);
   } else {
+    $('keyhints').classList.add('hidden'); document.body.classList.remove('kb');
     const ctlH = Math.round(Math.min(H * 0.15, u * 7));
     let recH = Math.round(Math.min(H * 0.16, u * 8));
     const breakH = Math.round(u * 3.2);
@@ -251,11 +274,7 @@ function buildStaticUI() {
     if (SDK.adblock) { toast(t('adblock')); return; }
     rewardedOrFree(() => { const i = game.supplyDrop(); if (i < 0) toast(t('noSpace')); S.supplyReadyWave = game.wave + 3; });
   };
-  $('btnAuto').onclick = () => {
-    click();
-    const on = !game.autoWave;
-    game.setAutoWave(on); save.settings.autoWave = on; writeSave(); updateHUD(true);
-  };
+  $('btnAuto').onclick = () => toggleAutoWave();
   const mk = $('market');
   mk.addEventListener('pointerdown', () => { S.marketDown = true; });
   window.addEventListener('pointerup', () => { setTimeout(() => { S.marketDown = false; }, 0); });
@@ -297,13 +316,28 @@ function renderButtons() {
   $('btnJoker').innerHTML = `<img src="${JOKER_ICON}" alt=""><i class="ic ic-coin"></i><b id="jokCost">0</b>`;
   $('btnJoker').title = `${t('joker')} — ${t('jokerDesc')}`;
   $('btnPause').innerHTML = '<i class="ic ic-pause"></i>';
-  $('btnSpeed').title = t('speed') + ' (1/2)';
-  $('btnSummon').title = t('summon') + ' (Space)';
+  $('btnSpeed').title = t('speed') + ' (F)';
+  $('btnSummon').title = t('summon') + ' (4 / S)';
+  renderKeyHints();
   $('btnSkipTut').textContent = t('skip') + ' ✕';
   $('adJoker').innerHTML = `<i class="ic ic-ad"></i><img src="${JOKER_ICON}" style="width:1.5em;height:1.5em" alt=""><span>${t('supplyDrop')}</span>`;
   $('adBoost').innerHTML = `<i class="ic ic-ad"></i><i class="ic ic-speed"></i><span>${t('boost')}</span>`;
   $('resumeTxt').textContent = t('tapResume');
   $('adLoadingTxt').textContent = t('adLoading');
+}
+/** v1.4 desktop key hint bar (built once per language; layout() decides whether it shows) */
+function renderKeyHints() {
+  const k = (s: string) => `<kbd>${s}</kbd>`;
+  const items = [
+    `${k('1')}${k('2')}${k('3')} ${t('kBuy')}`, `${k('4')} ${t('kSummon')}`, `${k('Space')} ${t('kWave')}`,
+    `${k('R')} ${t('kReroll')}`, `${k('A')} ${t('kAuto')}`, `${k('Esc')} ${t('kCancel')}`, `${k('F')} ${t('kSpeed')}`,
+  ];
+  $('keyhints').innerHTML = items.map(x => `<span>${x}</span>`).join('');
+}
+function toggleAutoWave() {
+  click();
+  const on = !game.autoWave;
+  game.setAutoWave(on); save.settings.autoWave = on; writeSave(); updateHUD(true);
 }
 function refreshMute() {
   const muted = AUDIO.sdkMute || (!save.settings.sfx && !save.settings.music);
@@ -419,8 +453,19 @@ function intelHTML(): string {
   const aff = game.waveAff;
   const waveRow = `<div class="ix wave"><div class="ixt"><b>${t('wave')} ${Math.max(1, game.wave)}</b><span>${game.waveLeft()} ${t('left')}</span></div>${aff
     ? `<span class="wk"><img class="crest" src="${crestURL(aff)}" alt=""><span class="op">◀</span><img src="${icon(COMPLEMENT[aff])}" alt=""></span>` : ''}</div>`;
+  // v1.4: what comes next (always visible on desktop, also during the break) + the grid links on the board
+  const nn = game.phase === 'break' ? game.wave + 1 : Math.max(1, game.wave) + 1;
+  const nAff = game.phase === 'break' && game.nextN === nn ? game.nextAff : null;
+  const nBoss = game.bossAt(nn);
+  const nextRow = `<div class="ix next${nBoss ? ' bossnext' : ''}"><div class="ixt"><b>${tf('nextWaveRow', { n: nn })}${nBoss ? ` · <span class="bt">${t('boss')}</span>` : ''}</b><span>${nBoss ? t('e_' + nBoss) : nAff ? `${t('weakTo')}: ${t('n_' + COMPLEMENT[nAff])}` : ''}</span></div>${nAff
+    ? `<span class="wk"><img class="crest" src="${crestURL(nAff)}" alt=""><span class="op">◀</span><img src="${icon(COMPLEMENT[nAff])}" alt=""></span>` : nBoss ? `<img class="bi" src="${enemyIconURL(nBoss)}" alt="">` : ''}</div>`;
+  const cnt = { A: 0, L: 0, M: 0 } as Record<string, number>;
+  game.grid.forEach(u => { if (u && (u.col === 'A' || u.col === 'L' || u.col === 'M')) cnt[u.col]++; });
+  const links = game.conduits.length;
+  const synRow = `<div class="ix syn"><div class="ixt"><b>${t('synergyRow')} ×${links}</b><span>${links || cnt.A + cnt.L + cnt.M
+    ? (['A', 'L', 'M'] as const).filter(c => cnt[c]).map(c => `${t('n_' + c)} ${cnt[c]}`).join(' · ') || '—' : t('noSynergy')}</span></div></div>`;
   const comboRow = `<div class="ix combo${S.combo >= 5 ? ' hot' : ''}"><div class="ixt"><b>${t('combo')} ×${S.combo}</b><span>${'✦'.repeat(Math.min(3, Math.floor(S.combo / 8)))}</span></div><div class="bar"><i style="width:${Math.round(100 * Math.max(0, Math.min(1, S.comboT / 2.2)))}%"></i></div></div>`;
-  return bossRow + waveRow + comboRow;
+  return bossRow + waveRow + nextRow + synRow + comboRow;
 }
 function updateIntel() {
   const el = $('intel');
@@ -439,6 +484,7 @@ function updateHUDSoon() { hudDirty = true; }
 function refreshGameplay() {
   const playing = S.mode === 'play' && !S.adActive;
   SDK.setPlaying(playing);
+  if (!playing) vs.hover = -1;
   AUDIO.intense = !!game?.bossAlive;
 }
 
@@ -467,6 +513,31 @@ function endTutorial() {
 
 // ------------------------------------------------------------------ input (drag & drop merge)
 let down: { x: number; y: number; idx: number; id: number; moved: boolean } | null = null;
+/** tutorial follow-ups after a drop / click-merge */
+function afterDrop(res: string, over: number) {
+  if (res === 'merge') {
+    if (S.tut === 1) { S.tut = 2; vs.finger = null; R.text(3.5, 2.2, t('merged'), '#ffe14d', 0.7, 1.2); }
+    else if (S.tut === 4 && game.grid[over] && game.grid[over]!.col === 'O') { endTutorial(); const [x, y] = cellCenter(over); R.text(x, y - 0.9, t('t_O'), '#ffb347', 0.45, 2.4); }
+  } else if (res !== 'none') AUDIO.play('click');
+  updateHUD();
+}
+/**
+ * v1.4 desktop: with a tower selected, a click on another cell finishes the move — an empty tile moves it,
+ * a matching tower merges / fuses (the hover preview showed the result), any other tower becomes the selection.
+ * Returns true when the click was used.
+ */
+function clickPlace(idx: number): boolean {
+  const from = vs.selected;
+  if (!clickPlaceOn() || from < 0 || !game.grid[from] || idx < 0 || idx === from) return false;
+  if (game.locked[idx] || game.blocked[idx]) return false;
+  const b = game.grid[idx];
+  if (b && !game.previewMerge(from, idx)) return false; // a non-matching tower: select it instead of swapping
+  const res = game.drop(from, idx);
+  vs.selected = -1; hideTip();
+  afterDrop(res, idx);
+  return res !== 'none';
+}
+function cancelSelection() { vs.selected = -1; vs.drag = null; down = null; hideTip(); }
 function bindInput() {
   const cv = $<HTMLCanvasElement>('cv');
   cv.addEventListener('pointerdown', (e) => {
@@ -474,6 +545,7 @@ function bindInput() {
     if (S.mode !== 'play' || S.adActive) return;
     const idx = R.pick(e.offsetX, e.offsetY);
     hideTip();
+    if (clickPlace(idx)) return;
     if (idx >= 0 && game.grid[idx]) {
       down = { x: e.offsetX, y: e.offsetY, idx, id: e.pointerId, moved: false };
       cv.setPointerCapture(e.pointerId);
@@ -485,6 +557,8 @@ function bindInput() {
     }
   });
   cv.addEventListener('pointermove', (e) => {
+    // v1.4 hover (mouse only): range circle, and the merge preview while a tower is selected
+    if (e.pointerType === 'mouse') vs.hover = S.mode === 'play' ? R.pick(e.offsetX, e.offsetY) : -1;
     if (!down || e.pointerId !== down.id) return;
     const dx = e.offsetX - down.x, dy = e.offsetY - down.y;
     if (!down.moved && Math.hypot(dx, dy) > 8) { down.moved = true; vs.selected = -1; }
@@ -493,6 +567,7 @@ function bindInput() {
       vs.drag = { from: down.idx, sx: e.offsetX, sy: e.offsetY, over: R.pick(e.offsetX, e.offsetY) };
     }
   });
+  cv.addEventListener('pointerleave', () => { vs.hover = -1; });
   const up = (e: PointerEvent) => {
     if (!down || e.pointerId !== down.id) return;
     const d = down; down = null;
@@ -504,27 +579,35 @@ function bindInput() {
       return;
     }
     if (over < 0 || over === d.idx || S.mode !== 'play') return;
-    const res = game.drop(d.idx, over);
-    if (res === 'merge') {
-      if (S.tut === 1) { S.tut = 2; vs.finger = null; R.text(3.5, 2.2, t('merged'), '#ffe14d', 0.7, 1.2); }
-      else if (S.tut === 4 && game.grid[over] && game.grid[over]!.col === 'O') { endTutorial(); const [x, y] = cellCenter(over); R.text(x, y - 0.9, t('t_O'), '#ffb347', 0.45, 2.4); }
-    } else AUDIO.play('click');
-    updateHUD();
+    afterDrop(game.drop(d.idx, over), over);
   };
   cv.addEventListener('pointerup', up);
   cv.addEventListener('pointercancel', () => { down = null; vs.drag = null; });
 
   window.addEventListener('keydown', (e) => {
+    // typing a nickname (ranking form): the game keeps its hands off every key
+    const tg = e.target as HTMLElement | null;
+    if (tg && (tg.tagName === 'INPUT' || tg.tagName === 'TEXTAREA' || tg.isContentEditable)) return;
     if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
     AUDIO.unlock();
+    if (e.repeat && e.code !== 'KeyS' && e.code !== 'Digit4') return;
+    if (introOpen && (e.code === 'Space' || e.code === 'Enter' || e.code === 'Escape')) { closeIntro(); return; }
     if (S.mode === 'play' && !S.adActive) {
-      if (e.code === 'Space' || e.code === 'KeyS') doSummon();
-      else if (e.code === 'Digit1') { S.speedIdx = 0; applySpeed(); }
-      else if (e.code === 'Digit2') { S.speedIdx = 1; applySpeed(); }
-      else if (e.code === 'Digit3') { S.speedIdx = 2; applySpeed(); }
+      // v1.4 desktop keys: 1-3 market slots, 4 / S summon, Space start the wave (break) or pause (combat),
+      // R reroll, A AUTO-WAVE, Esc cancel the selection, F speed, N next wave, P pause
+      if (e.code === 'Digit1' || e.code === 'Digit2' || e.code === 'Digit3') {
+        const i = Number(e.code.slice(5)) - 1;
+        if (game.market[i] && game.canBuy(i)) buyMarket(i); else AUDIO.play('invalid');
+      }
+      else if (e.code === 'Digit4' || e.code === 'KeyS') doSummon();
+      else if (e.code === 'Space') { if (game.phase === 'break' && !game.pendingSkill && !game.over) { click(); game.skipBreak(); } else openPause(); }
+      else if (e.code === 'KeyR') rerollMarket(game.freeRerollsLeft() > 0 ? 'free' : 'gold');
+      else if (e.code === 'KeyA') toggleAutoWave();
+      else if (e.code === 'Escape') cancelSelection();
+      else if (e.code === 'KeyF') { click(); cycleSpeed(); }
       else if (e.code === 'KeyN') game.skipBreak();
       else if (e.code === 'KeyP') openPause();
-    } else if (S.mode === 'pause' && e.code === 'KeyP') resumePlay();
+    } else if (S.mode === 'pause' && (e.code === 'KeyP' || (e.code === 'Space' && pauseShowing))) resumePlay();
     if (e.code === 'KeyM') $('btnMute').click();
   });
   document.addEventListener('contextmenu', e => e.preventDefault());
@@ -653,8 +736,10 @@ function midgame(then: () => void) {
 }
 
 // ------------------------------------------------------------------ modals
+let pauseShowing = false;
 function openModal(html: string, bind: (sheet: HTMLElement) => void) {
   const m = $('modal'), sh = $('sheet');
+  pauseShowing = false;
   sh.innerHTML = html;
   m.classList.remove('hidden');
   $('app').classList.add('modal-open');
@@ -670,11 +755,13 @@ function openPause() {
 function showPause() {
   openModal(`<h2>${t('paused')}</h2>
     <button class="btn wide gold" data-a="resume"><i class="ic ic-play"></i>${t('resume')}</button>
+    ${goalBadgeHTML()}
     ${missionsHTML()}
     ${settingsHTML()}
-    <div class="btnrow"><button class="btn" data-a="upg"><i class="ic ic-up"></i>${t('upgrades')}</button><button class="btn" data-a="bp">📘 ${t('blueprints')}</button><button class="btn" data-a="maps"><i class="ic ic-map"></i>${t('maps')}</button><button class="btn danger" data-a="restart"><i class="ic ic-reroll"></i>${t('restart')}</button></div>`,
+    <div class="btnrow"><button class="btn" data-a="upg"><i class="ic ic-up"></i>${t('upgrades')}</button><button class="btn" data-a="bp">📘 ${t('blueprints')}</button><button class="btn" data-a="maps"><i class="ic ic-map"></i>${t('maps')}</button><button class="btn" data-a="rank">🏆 ${t('lbTitle')}</button><button class="btn danger" data-a="restart"><i class="ic ic-reroll"></i>${t('restart')}</button></div>`,
     (sh) => {
       bindSettings(sh, showPause);
+      sh.querySelector<HTMLElement>('[data-a=rank]')!.onclick = () => { click(); showLeaderboard(showPause, curMode()); };
       sh.querySelector<HTMLElement>('[data-a=bp]')!.onclick = () => { click(); showBlueprints(showPause); };
       sh.querySelector<HTMLElement>('[data-a=maps]')!.onclick = () => { click(); showMaps(showPause, true); };
       sh.querySelector<HTMLElement>('[data-a=resume]')!.onclick = () => { click(); resumePlay(); };
@@ -687,6 +774,8 @@ function showPause() {
         });
       };
     });
+  pauseShowing = true;
+  tickGoalBadge();
 }
 function resumePlay() { closeModal(); S.mode = 'play'; refreshGameplay(); }
 function settingsHTML() {
@@ -832,7 +921,10 @@ function dailyCardHTML(): string {
 }
 function showGameOver() {
   if (S.mode !== 'over') return;
-  const canRevive = !game.revived;
+  // v1.4: "post to ranking" at a revivable game over ends the run there (a revive would raise the wave
+  // after a row that can never be updated), so the revive offer goes away with it
+  const canRevive = !game.revived && !S.reviveForfeit;
+  if (!canRevive && S.lb === 'none') S.lb = 'ask';
   const mins = Math.floor(game.realTime / 60), secs = Math.floor(game.realTime % 60);
   const best = S.daily ? save.daily.best : (save.maps[game.map.id]?.best || 0);
   const isNew = game.wave > S.prevBest && S.prevBest > 0;
@@ -879,6 +971,8 @@ function showGameOver() {
     ${killerHTML}
     <div class="gemline">${t('shardsEarned')} <i class="ic ic-gem"></i><b>+${S.shardsAwarded}</b> <span class="note">(<i class="ic ic-gem"></i>${save.shards})</span></div>
     ${bpHTML}
+    ${goalBadgeHTML()}
+    <div id="lbBox" class="lbbox">${lbBoxHTML(canRevive)}</div>
     ${missionsHTML()}
     ${unlockHTML}${dailyHTML}
     ${reviveRow}
@@ -888,6 +982,7 @@ function showGameOver() {
     <button class="btn" data-a="bp">📘 ${t('blueprints')}</button>
     <button class="btn" data-a="maps"><i class="ic ic-map"></i>${t('maps')}</button>
     <button class="btn gold" data-a="again"><i class="ic ic-play"></i>${t('playAgain')}</button></div>`, (sh) => {
+    bindLbBox(sh);
     const revad = sh.querySelector<HTMLElement>('[data-a=revad]');
     if (revad) revad.onclick = () => rewardedOrFree(() => doRevive());
     const revfree = sh.querySelector<HTMLElement>('[data-a=revfree]');
@@ -914,6 +1009,163 @@ function showGameOver() {
     sh.querySelector<HTMLElement>('[data-a=maps]')!.onclick = () => { click(); showMaps(showGameOver, false); };
     sh.querySelector<HTMLElement>('[data-a=again]')!.onclick = () => { click(); closeModal(); const d = S.daily; midgame(() => newRun(false, d ? { daily: true } : { map: S.runMap })); };
   });
+  tickGoalBadge();
+  // the Top 10 cut for this run's map / the daily, fetched in the background (never awaited by the sheet)
+  const mode = curMode();
+  if (LB.online && mode && !LB.cached(mode)) LB.fetchTop({ mode }).then(() => refreshLbBox()).catch(() => { });
+  // desktop: the nickname field is ready to type
+  if (FINE.matches) { const inp = $('sheet').querySelector<HTMLInputElement>('#lbNick'); if (inp && !inp.value) inp.focus({ preventScroll: true }); }
+}
+
+// ------------------------------------------------------------------ v1.4 D1 goal badge
+/** the closest thing shards buy: the cheapest upgrade (or blueprint level with its cards in hand) */
+function nextShardGoal(): { name: string; need: number } | null {
+  let best: { name: string; need: number; cost: number } | null = null;
+  for (const u of UPGRADES) {
+    const lvl = save.upg[u.id] || 0;
+    if (lvl >= u.max) continue;
+    const cost = upgCost(u, lvl);
+    const name = t('upg' + u.id[0].toUpperCase() + u.id.slice(1));
+    if (!best || cost < best.cost) best = { name, need: Math.max(0, cost - save.shards), cost };
+  }
+  for (const c of BLUEPRINTS) {
+    const b = save.blueprints[c];
+    if (!b || b.lv >= BP_MAX || b.cards < BP_CARDS[b.lv - 1]) continue;
+    const cost = bpShardCost(b.lv);
+    if (!best || cost < best.cost) best = { name: `📘 ${t('n_' + c)} Lv.${b.lv + 1}`, need: Math.max(0, cost - save.shards), cost };
+  }
+  return best ? { name: best.name, need: best.need } : null;
+}
+function untilMidnight(): string {
+  const now = new Date(), m = new Date(now); m.setHours(24, 0, 0, 0);
+  const s = Math.max(0, Math.floor((m.getTime() - now.getTime()) / 1000));
+  return `${Math.floor(s / 3600)}:${String(Math.floor(s / 60) % 60).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
+}
+/** one line: the next shard goal and the Daily Challenge reset countdown */
+function goalBadgeHTML(): string {
+  const g = nextShardGoal();
+  const goal = !g ? t('goalAllMax') : g.need <= 0 ? tf('goalUpgReady', { name: g.name }) : tf('goalUpg', { name: g.name, n: `💎${g.need}` });
+  return `<div class="goalbadge" id="goalBadge"><span class="g1">🎯 ${goal}</span><span class="g2">📅 <span id="dailyReset">${tf('dailyResets', { t: untilMidnight() })}</span></span></div>`;
+}
+let goalTimer = 0;
+function tickGoalBadge() {
+  clearInterval(goalTimer);
+  goalTimer = window.setInterval(() => {
+    const el = document.getElementById('dailyReset');
+    if (!el || $('modal').classList.contains('hidden')) { clearInterval(goalTimer); return; }
+    el.textContent = tf('dailyResets', { t: untilMidnight() });
+  }, 1000);
+}
+
+// ------------------------------------------------------------------ v1.4 optional online ranking
+const esc = (s: string) => s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
+function curMode(): LbMode | null { return game ? modeFor(S.daily, game.map.id) : null; }
+function modeLabel(m: string): string {
+  if (m === 'daily') return t('dailyShort');
+  if (m.startsWith('map:')) return t('map_' + m.slice(4));
+  return t('lbModeAll');
+}
+function localBest(mode: LbMode | null): number {
+  if (!mode) return save.best;
+  if (mode === 'daily') return save.daily.date === dateKey() ? save.daily.best : 0;
+  return save.maps[mode.slice(4)]?.best || 0;
+}
+/** the ranking block of the game-over sheet: post form (final game over only), status line, Top 10 cut */
+function lbBoxHTML(canRevive: boolean): string {
+  const mode = curMode();
+  const view = `<button class="btn small" data-a="lbview">🏆 ${t('lbTitle')}</button>`;
+  if (!LB.online) return `<div class="lbline"><span class="note">${tf('lbOffline', { n: localBest(mode) })}</span>${view}</div>`;
+  const rows = mode ? LB.cached(mode) : null;
+  const cut = rows ? (rows.length >= 10 ? tf('lbTop10', { n: rows[9].wave }) : t('lbTop10Open')) : '';
+  const cutHTML = cut ? `<span class="note lbcut">${cut}</span>` : '';
+  if (canRevive) {
+    // a revive is still on the table: no form yet (the row would be written before the run really ends)
+    const post = mode && game.wave >= 1 ? `<button class="btn small" data-a="lbforfeit">${t('lbPostNow')}</button>` : '';
+    return `<div class="lbline">${cutHTML}${view}${post}</div>`;
+  }
+  if (S.lb === 'ask' && mode && game.wave >= 1) {
+    const draft = S.lbDraft || loadNick();
+    return `<div class="lbform">
+      <div class="lbq">🏆 ${tf('lbAsk', { n: game.wave })}${cut ? ` <span class="note">· ${cut}</span>` : ''}</div>
+      <div class="lbrow"><input id="lbNick" type="text" maxlength="${NICK_MAX}" placeholder="${esc(t('lbNickPh'))}" value="${esc(draft)}" autocomplete="off" spellcheck="false" enterkeyhint="send" aria-label="${esc(t('lbNick'))}">
+      <button class="btn gold" data-a="lbpost" ${cleanNickname(draft) ? '' : 'disabled'}>${t('lbSubmit')}</button>
+      <button class="btn" data-a="lbskip">${t('lbSkip')}</button></div>
+      <div class="note lbnotice">${t('lbNotice')}</div></div>`;
+  }
+  const msg = S.lb === 'sending' ? t('lbSending') : S.lb === 'sent' ? '✓ ' + t('lbSent') : S.lb === 'failed' ? t('lbFail') : '';
+  return `<div class="lbline">${msg ? `<span class="note lbmsg">${msg}</span>` : cutHTML}${view}</div>`;
+}
+function refreshLbBox() {
+  const box = document.getElementById('lbBox');
+  if (!box || S.mode !== 'over') return;
+  const inp = box.querySelector<HTMLInputElement>('#lbNick');
+  const hadFocus = !!inp && document.activeElement === inp;
+  box.innerHTML = lbBoxHTML(!game.revived && !S.reviveForfeit);
+  bindLbBox(box);
+  if (hadFocus) box.querySelector<HTMLInputElement>('#lbNick')?.focus({ preventScroll: true });
+}
+function bindLbBox(root: HTMLElement) {
+  const view = root.querySelector<HTMLElement>('[data-a=lbview]');
+  if (view) view.onclick = () => { click(); showLeaderboard(showGameOver, curMode()); };
+  const forfeit = root.querySelector<HTMLElement>('[data-a=lbforfeit]');
+  if (forfeit) forfeit.onclick = () => { click(); S.reviveForfeit = true; showGameOver(); };
+  const inp = root.querySelector<HTMLInputElement>('#lbNick');
+  const post = root.querySelector<HTMLButtonElement>('[data-a=lbpost]');
+  if (inp && post) {
+    inp.addEventListener('input', () => { S.lbDraft = inp.value; post.disabled = !cleanNickname(inp.value); });
+    inp.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter' && !post.disabled) { e.preventDefault(); post.click(); } });
+    post.onclick = () => { click(); submitRun(inp.value); };
+  }
+  const skip = root.querySelector<HTMLElement>('[data-a=lbskip]');
+  if (skip) skip.onclick = () => { click(); if (S.lb === 'ask') S.lb = 'skipped'; refreshLbBox(); };
+}
+/** the one INSERT of a run; anything but 'ask' means it was posted, skipped or is in flight */
+async function submitRun(raw: string) {
+  const nick = cleanNickname(raw);
+  const mode = curMode();
+  if (S.lb !== 'ask' || !nick || !mode || game.wave < 1) return;
+  S.lb = 'sending';
+  storeNick(nick); S.lbDraft = nick;
+  const wave = game.wave;
+  refreshLbBox();
+  const r = await LB.submitScore({ mode, nickname: nick, wave });
+  S.lb = r.ok ? 'sent' : 'failed';
+  if (r.ok) { S.lbMine = { nickname: nick, wave, mode }; toast(t('lbSent')); AUDIO.play('card'); LB.fetchTop({ mode, fresh: true }).then(() => refreshLbBox()).catch(() => { }); }
+  refreshLbBox();
+}
+/** Top 20 sheet: mode tabs, rank · nickname · wave · mode badge, the local best; requests run in the background */
+function showLeaderboard(back: () => void, mode: LbMode | null) {
+  const tabs = [null, ...LB_MODES].map(m => `<button class="lbtab${m === mode ? ' on' : ''}" data-m="${m || ''}">${modeLabel(m || '')}</button>`).join('');
+  openModal(`<h2>🏆 ${t('lbTitle')}</h2>
+    <div class="lbtabs">${tabs}</div>
+    <div class="lbbest note">${t('lbMyBest')}: <b>${t('wave')} ${localBest(mode)}</b>${mode ? ` · ${modeLabel(mode)}` : ''}</div>
+    <div id="lbList" class="lblist"><div class="note center">${LB.online ? t('lbLoading') : tf('lbOffline', { n: localBest(mode) })}</div></div>
+    <div class="btnrow">${LB.online ? `<button class="btn" data-a="lbref">↻ ${t('lbRefresh')}</button>` : ''}<button class="btn" data-a="back">${t('back')}</button></div>`, (sh) => {
+    sh.querySelectorAll<HTMLElement>('[data-m]').forEach(b => b.onclick = () => { click(); showLeaderboard(back, (b.dataset.m || null) as LbMode | null); });
+    sh.querySelector<HTMLElement>('[data-a=back]')!.onclick = () => { click(); back(); };
+    const ref = sh.querySelector<HTMLElement>('[data-a=lbref]');
+    if (ref) ref.onclick = () => { click(); loadList(true); };
+  });
+  const loadList = (fresh: boolean) => {
+    if (!LB.online) return;
+    const list = document.getElementById('lbList');
+    if (list && fresh) list.innerHTML = `<div class="note center">${t('lbLoading')}</div>`;
+    LB.fetchTop({ mode, fresh }).then(r => {
+      const el = document.getElementById('lbList');
+      if (!el) return; // the sheet was closed or replaced meanwhile
+      el.innerHTML = r.ok ? lbRowsHTML(r.rows, mode) : `<div class="note center">${tf('lbOffline', { n: localBest(mode) })}</div>`;
+    }).catch(() => { });
+  };
+  loadList(false);
+}
+function lbRowsHTML(rows: LbRow[], mode: LbMode | null): string {
+  if (!rows.length) return `<div class="note center">${t('lbEmpty')}</div>`;
+  let meDone = false;
+  return `<div class="lbcols">${rows.map((r, i) => {
+    const me = !meDone && !!S.lbMine && r.nickname === S.lbMine.nickname && r.wave === S.lbMine.wave && (!r.mode || r.mode === S.lbMine.mode);
+    if (me) meDone = true;
+    return `<div class="lbr${i < 3 ? ' top' + (i + 1) : ''}${me ? ' me' : ''}"><span class="rk">${i + 1}</span><span class="nk">${esc(r.nickname)}${me ? ` <span class="you">${t('lbYou')}</span>` : ''}</span>${!mode && r.mode ? `<span class="md">${esc(modeLabel(r.mode))}</span>` : ''}<span class="wv">${t('wave')} ${r.wave}</span></div>`;
+  }).join('')}</div>`;
 }
 function doRevive() {
   if (!game.revive()) return;
@@ -1115,6 +1367,8 @@ function exposeTestHooks() {
     dailyInfo: () => dailyInfo(dateKey()),
     checkMissions, activeMissions, showMaps: () => showMaps(() => closeModal(), false),
     openUnlock, showBlueprints: () => showBlueprints(() => closeModal()), grantBlueprints, metaLevels,
+    get LB() { return LB; }, showLeaderboard: (m: LbMode | null = null) => showLeaderboard(() => closeModal(), m),
+    showGameOver, keyHintsOn, clickPlaceOn, world: { W: WORLD_W, H: WORLD_H },
   };
 }
 

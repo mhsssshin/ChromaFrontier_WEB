@@ -37,8 +37,15 @@ function assert(c, msg) { if (!c) throw new Error('assert: ' + msg); }
 const srv = await serve('dist', PORT);
 const browser = await chromium.launch();
 
-async function open({ query = '?nosdk=1&test=1', viewport = { width: 1216, height: 684 }, touch = false, realSdk = false, fresh = true, ctx: existing, intro = false } = {}) {
-  const ctx = existing || await browser.newContext({ locale: 'en-US', viewport, hasTouch: touch, isMobile: touch, deviceScaleFactor: 1 });
+async function open({ query = '?nosdk=1&test=1', viewport = { width: 1216, height: 684 }, touch = false, realSdk = false, fresh = true, ctx: existing, intro = false, lbRoute = null, locale = 'en-US' } = {}) {
+  const ctx = existing || await browser.newContext({ locale, viewport, hasTouch: touch, isMobile: touch, deviceScaleFactor: 1 });
+  // v1.4: every request to the leaderboard host is recorded; it is aborted unless the test mocks it
+  const lbReqs = [];
+  await ctx.route(/supabase\.co/, r => {
+    const q = r.request();
+    lbReqs.push({ method: q.method(), url: q.url(), headers: q.headers(), body: q.postData() });
+    return lbRoute ? lbRoute(r) : r.abort();
+  });
   await ctx.route('https://sdk.crazygames.com/**', r => (realSdk && SDK_JS) ? r.fulfill({ status: 200, contentType: 'text/javascript', body: SDK_JS }) : r.abort());
   await ctx.route(/crazygames\.com\/(?!crazygames-sdk)/, r => r.abort()); // SDK telemetry etc.
   const page = await ctx.newPage();
@@ -56,7 +63,7 @@ async function open({ query = '?nosdk=1&test=1', viewport = { width: 1216, heigh
   // v1.3.1: the session's intro sheet (first-run goal card / pre-run Daily Challenge) is dismissed here;
   // the tests that inspect it pass { intro: true }.
   if (!intro) await page.evaluate(() => { const cf = window.__cf; if (cf && cf.closeIntro) cf.closeIntro(); else document.getElementById('intro')?.click(); });
-  return { page, ctx, errors };
+  return { page, ctx, errors, lbReqs };
 }
 const G = (page, fn, arg) => page.evaluate(fn, arg);
 async function dragCell(page, a, b) {
@@ -1228,6 +1235,275 @@ await test('v1.3.2 HUD: the Wave/BOSS pill never overflows or touches the core/g
       await page.screenshot({ path: `${SHOTS}/hud_boss_${locale}_${vp.width}x${vp.height}.png` });
       await ctx.close();
     }
+  }
+});
+
+
+// ------------------------------------------------------------------ v1.4 desktop UX + D1 + optional ranking
+const DESK = { width: 1280, height: 720 };
+async function setBoard(page, cells) {
+  await G(page, (cells) => {
+    const cf = window.__cf, g = cf.game;
+    cf.S.tut = 0; g.prepPaused = true; g.phase = 'break'; g.phaseT = 999;
+    g.grid.fill(null);
+    for (const [i, c, t] of cells) g.place(i, c, t);
+    g.recomputeConduits();
+  }, cells);
+}
+async function freeCells(page, n) {
+  return G(page, (n) => { const g = window.__cf.game; const out = []; for (let i = 0; i < g.grid.length && out.length < n; i++) if (!g.grid[i] && !g.locked[i] && !g.blocked[i]) out.push(i); return out; }, n);
+}
+async function clickCell(page, i) { const [x, y] = await G(page, i => window.__cf.cellScreen(i), i); await page.mouse.click(x, y); }
+function overlap(a, b) { return a.left < b.right - 0.5 && b.left < a.right - 0.5 && a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5; }
+
+await test('v1.4 desktop: click-select then click-merge / click-move, hover range + fusion preview, Esc cancels', async () => {
+  const { page, errors, ctx } = await open({ viewport: DESK });
+  const [a, b, c] = await freeCells(page, 3);
+  await setBoard(page, [[a, 'R', 1], [b, 'Y', 1]]);
+  assert(await G(page, () => window.__cf.clickPlaceOn()), 'click-place on with a mouse');
+  // hover alone: range circle target
+  const [bx, by] = await G(page, i => window.__cf.cellScreen(i), b);
+  await page.mouse.move(bx, by);
+  assert(await G(page, () => window.__cf.vs.hover) === b, 'hover tracks the cell under the mouse');
+  // select R, hover Y: the renderer previews the fusion (selected + hover both set)
+  await clickCell(page, a);
+  assert(await G(page, () => window.__cf.vs.selected) === a, 'click selects');
+  await page.mouse.move(bx, by);
+  const pv = await G(page, ([a, b]) => ({ sel: window.__cf.vs.selected, hov: window.__cf.vs.hover, res: window.__cf.game.previewMerge(a, b) }), [a, b]);
+  assert(pv.sel === a && pv.hov === b && pv.res && pv.res.col === 'O', 'fusion preview R+Y=O ' + JSON.stringify(pv));
+  await page.screenshot({ path: `${SHOTS}/v14_desktop_hover_preview.png` });
+  // click Y: merge into Orange
+  await clickCell(page, b);
+  const m = await G(page, ([a, b]) => ({ from: window.__cf.game.grid[a], to: window.__cf.game.grid[b], sel: window.__cf.vs.selected }), [a, b]);
+  assert(!m.from && m.to && m.to.col === 'O' && m.sel === -1, 'click-merge made Orange ' + JSON.stringify(m));
+  // select Orange, click an empty tile: move
+  await clickCell(page, b); await clickCell(page, c);
+  assert(await G(page, ([b, c]) => !window.__cf.game.grid[b] && window.__cf.game.grid[c]?.col === 'O', [b, c]), 'click-move to an empty tile');
+  // Esc cancels a selection
+  await clickCell(page, c);
+  assert(await G(page, () => window.__cf.vs.selected) === c, 'selected again');
+  await page.keyboard.press('Escape');
+  assert(await G(page, () => window.__cf.vs.selected) === -1, 'Esc cancels the selection');
+  assert(errors.length === 0, errors.join(' | '));
+  await ctx.close();
+});
+
+await test('v1.4 keyboard: 1-3 buy, 4 summon, R reroll, A auto-wave, Space starts the wave / pauses / resumes', async () => {
+  const { page, errors, ctx } = await open({ viewport: DESK });
+  await setBoard(page, []);
+  await G(page, () => { window.__cf.game.gold = 500; });
+  const units = () => G(page, () => window.__cf.game.grid.filter(Boolean).length);
+  const u0 = await units();
+  await page.keyboard.press('Digit1');
+  assert(await units() === u0 + 1, '1 buys market slot 1');
+  await page.keyboard.press('Digit4');
+  assert(await units() === u0 + 2, '4 summons');
+  const used0 = await G(page, () => window.__cf.game.rerollsUsed);
+  await page.keyboard.press('KeyR');
+  assert(await G(page, () => window.__cf.game.rerollsUsed) === used0 + 1, 'R rerolls the market');
+  const auto0 = await G(page, () => window.__cf.game.autoWave);
+  await page.keyboard.press('KeyA');
+  assert(await G(page, () => window.__cf.game.autoWave) === !auto0, 'A toggles AUTO-WAVE');
+  assert(await G(page, () => window.__cf.save.settings.autoWave) === !auto0, 'AUTO-WAVE choice saved');
+  // break: Space fights the next wave
+  await G(page, () => { const g = window.__cf.game; g.phase = 'break'; g.phaseT = 99; g.prepPaused = true; });
+  const w0 = await G(page, () => window.__cf.game.wave);
+  await page.keyboard.press('Space');
+  await page.waitForFunction((w0) => window.__cf.game.wave === w0 + 1 && window.__cf.game.phase !== 'break', w0, { timeout: 3000 });
+  // combat: Space pauses, Space again resumes
+  await page.keyboard.press('Space');
+  assert(await G(page, () => window.__cf.S.mode) === 'pause', 'Space pauses during a wave');
+  assert(!(await G(page, () => window.__cf.sdk.isPlaying)), 'gameplayStop while paused');
+  await page.keyboard.press('Space');
+  assert(await G(page, () => window.__cf.S.mode) === 'play', 'Space resumes from the pause menu');
+  assert(errors.length === 0, errors.join(' | '));
+  await ctx.close();
+});
+
+await test('v1.4 layout: key hint bar clear of board/panels at 1280x720 (EN+KO), hidden on 390x844 / 844x390; sheets fit', async () => {
+  const sheetFit = (page) => G(page, () => {
+    const sh = document.getElementById('sheet'), gb = document.getElementById('goalBadge');
+    const r = sh.getBoundingClientRect();
+    const out = { hOverflow: sh.scrollWidth - sh.clientWidth, inView: r.top >= -0.5 && r.bottom <= innerHeight + 0.5 && r.left >= -0.5 && r.right <= innerWidth + 0.5 };
+    if (gb) { const g = gb.getBoundingClientRect(); out.badgeH = g.height; out.badgeLine = parseFloat(getComputedStyle(gb).fontSize) * 2.4; out.badgeIn = g.left >= r.left && g.right <= r.right; out.badgeOverflow = gb.scrollWidth - gb.clientWidth; }
+    return out;
+  });
+  for (const locale of ['en-US', 'ko-KR']) {
+    const { page, errors, ctx } = await open({ viewport: DESK, locale });
+    await setBoard(page, []);
+    await page.waitForTimeout(200);
+    const L = await G(page, () => {
+      const cf = window.__cf, li = cf.layoutInfo(), kh = document.getElementById('keyhints');
+      const rect = (el) => { const r = el.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom }; };
+      const board = { left: li.bx, top: li.by, right: li.bx + li.cs * cf.world.W, bottom: li.by + li.cs * cf.world.H };
+      return { on: cf.keyHintsOn(), shown: !kh.classList.contains('hidden'), kh: rect(kh), board, ctl: rect(document.getElementById('controls')), rec: rect(document.getElementById('recipes')), hud: rect(document.getElementById('hud')), over: kh.scrollWidth - kh.clientWidth, W: innerWidth, H: innerHeight, fs: parseFloat(getComputedStyle(kh).fontSize) };
+    });
+    assert(L.on && L.shown, 'hint bar shown on desktop ' + locale);
+    for (const k of ['board', 'ctl', 'rec']) assert(!overlap(L.kh, L[k]), `hint bar overlaps ${k} (${locale}) ` + JSON.stringify([L.kh, L[k]]));
+    assert(L.kh.bottom <= L.H && L.kh.top >= L.hud.bottom, 'hint bar inside the viewport, under the HUD');
+    assert(L.over <= 0, 'hint bar text fits (' + locale + ') overflow=' + L.over);
+    assert(L.fs >= 11, 'hint text >= 11px');
+    // intel: the next-wave row is there during the break too
+    const nextVis = await G(page, () => { const el = document.querySelector('#intel .ix.next'); return !!el && el.getBoundingClientRect().height > 0; });
+    assert(nextVis, 'next-wave row visible during the break on desktop');
+    await page.screenshot({ path: `${SHOTS}/v14_desktop_hints_${locale.slice(0, 2)}.png` });
+    // pause + game over sheets with the goal badge
+    await page.evaluate(() => document.getElementById('btnPause').click());
+    const p = await sheetFit(page);
+    assert(p.hOverflow <= 0 && p.inView && p.badgeIn && p.badgeH <= p.badgeLine && p.badgeOverflow <= 1, 'pause sheet + badge fit ' + JSON.stringify(p));
+    await G(page, () => { const cf = window.__cf; cf.S.mode = 'play'; cf.game.revived = true; cf.game.wave = 9; cf.game.over = true; cf.game.events.push({ t: 'over' }); });
+    await page.waitForSelector('#goalBadge', { timeout: 4000 });
+    const o = await sheetFit(page);
+    assert(o.hOverflow <= 0 && o.inView && o.badgeIn && o.badgeH <= o.badgeLine, 'game-over sheet + badge fit ' + JSON.stringify(o));
+    assert(errors.length === 0, errors.join(' | '));
+    await ctx.close();
+  }
+  for (const viewport of [{ width: 390, height: 844 }, { width: 844, height: 390 }]) {
+    const { page, errors, ctx } = await open({ viewport, touch: true });
+    await setBoard(page, []);
+    const st = await G(page, () => ({ on: window.__cf.keyHintsOn(), hidden: document.getElementById('keyhints').classList.contains('hidden'), hud: document.getElementById('hud').scrollWidth - document.getElementById('hud').clientWidth }));
+    assert(!st.on && st.hidden, 'hint bar hidden on phones ' + JSON.stringify(viewport));
+    assert(st.hud <= 0, 'HUD does not overflow');
+    await page.evaluate(() => document.getElementById('btnPause').click());
+    const p = await sheetFit(page);
+    assert(p.hOverflow <= 0 && p.inView && p.badgeIn && p.badgeH <= p.badgeLine, 'phone pause sheet + badge fit ' + JSON.stringify(p));
+    await page.evaluate(() => window.__cf.showLeaderboard(null));
+    const r = await sheetFit(page);
+    assert(r.hOverflow <= 0 && r.inView, 'phone ranking sheet fits ' + JSON.stringify(r));
+    await page.screenshot({ path: `${SHOTS}/v14_phone_${viewport.width}x${viewport.height}_ranking.png` });
+    assert(errors.length === 0, errors.join(' | '));
+    await ctx.close();
+  }
+});
+
+const LB_URL = 'https://waevdbksckdgdnazmtkl.supabase.co/rest/v1/leaderboards';
+const LB_KEY = 'sb_publishable_B2SaieIHhmnwywknUGgorA_pkfm-Fwh';
+const LB_ROWS = Array.from({ length: 12 }, (_, i) => ({ nickname: 'P' + i, score: 30 - i, wave: 30 - i, created_at: '2026-12-1' + (i % 9) + 'T00:00:00Z', mode: 'map:ring' }));
+function lbMock({ post = 201, get = 200 } = {}) {
+  return (r) => {
+    const q = r.request();
+    if (q.method() === 'POST') return post === 'abort' ? r.abort() : r.fulfill({ status: post, body: '' });
+    if (get === 'abort') return r.abort();
+    if (get === 'hang') return; // never answers: the client's own timeout must end it
+    return r.fulfill({ status: get, contentType: 'application/json', body: JSON.stringify(LB_ROWS) });
+  };
+}
+async function endRun(page, { revived = true, wave = 9 } = {}) {
+  await G(page, ({ revived, wave }) => { const cf = window.__cf; cf.closeIntro?.(); cf.S.mode = 'play'; cf.S.tut = 0; cf.game.revived = revived; cf.game.wave = wave; cf.game.over = true; cf.game.events.push({ t: 'over' }); }, { revived, wave });
+  await page.waitForSelector('#lbBox', { timeout: 4000 });
+}
+
+await test('v1.4 ranking offline (?nosdk=1): zero leaderboard requests, no post form, local best fallback in pause + game over', async () => {
+  const { page, errors, ctx, lbReqs } = await open({ viewport: DESK });
+  assert(!(await G(page, () => window.__cf.LB.online)), 'stub is offline for the leaderboard');
+  await page.evaluate(() => document.getElementById('btnPause').click());
+  await page.click('[data-a=rank]');
+  await page.waitForSelector('#lbList');
+  const txt = await page.textContent('#lbList');
+  assert(/Ranking unavailable/.test(txt) && /Your best/.test(txt), 'offline fallback text: ' + txt);
+  assert(await page.locator('[data-a=lbref]').count() === 0, 'no refresh button offline');
+  await page.click('[data-a=back]');
+  await page.click('[data-a=resume]');
+  await endRun(page, { revived: true });
+  assert(await page.locator('#lbNick').count() === 0, 'no post form offline');
+  assert(/Ranking unavailable/.test(await page.textContent('#lbBox')), 'game-over fallback line');
+  await page.waitForTimeout(500);
+  assert(lbReqs.length === 0, 'no leaderboard requests: ' + lbReqs.map(r => r.url).join(','));
+  assert(errors.length === 0, errors.join(' | '));
+  await ctx.close();
+});
+
+await test('v1.4 ranking online (mocked): no form before revive, Skip sends nothing, one POST per run with the exact body', async () => {
+  const { page, errors, ctx, lbReqs } = await open({ viewport: DESK, query: '?nosdk=1&test=1&lb=on', lbRoute: lbMock() });
+  assert(await G(page, () => window.__cf.LB.online), 'lb=on forces online for QA');
+  // 1) a revivable game over: no form, revive still offered
+  await endRun(page, { revived: false, wave: 7 });
+  assert(await page.locator('#lbNick').count() === 0, 'no form while a revive is available');
+  assert(await page.locator('[data-a=lbforfeit]').count() === 1, 'post-now (ends the run) offered');
+  // 2) revive, then the final game over: the form; Skip sends nothing and never comes back this run
+  await G(page, () => { const cf = window.__cf; cf.save.shards = 999; cf.showGameOver(); });
+  await page.click('[data-a=revgem]');
+  await page.waitForFunction(() => window.__cf.S.mode === 'play' && window.__cf.game.revived, null, { timeout: 8000 });
+  await endRun(page, { revived: true, wave: 11 });
+  await page.waitForSelector('#lbNick');
+  assert(await page.locator('[data-a=revad], [data-a=revgem], [data-a=revfree]').count() === 0, 'no revive at the final game over');
+  assert(await page.locator('[data-a=lbpost]').isDisabled(), 'Post disabled with an empty nickname');
+  const posts = () => lbReqs.filter(r => r.method === 'POST').length;
+  await page.click('[data-a=lbskip]');
+  assert(await page.locator('#lbNick').count() === 0, 'Skip closes the form');
+  await G(page, () => window.__cf.showGameOver());
+  assert(await page.locator('#lbNick').count() === 0, 'a redraw never re-asks in the same run');
+  assert(posts() === 0, 'Skip sent nothing');
+  // 3) next run: post once
+  await G(page, () => window.__cf.newRun({ map: 'ring' }));
+  await endRun(page, { revived: true, wave: 13 });
+  await page.waitForSelector('#lbNick');
+  await page.fill('#lbNick', '  Pr\u0007ism  Fan  ');
+  await page.keyboard.press('Space'); // typing must not reach the game
+  await page.keyboard.press('Backspace');
+  await page.keyboard.press('Enter');
+  await page.waitForFunction(() => window.__cf.S.lb === 'sent', null, { timeout: 5000 });
+  assert(posts() === 1, 'exactly one POST');
+  const p = lbReqs.find(r => r.method === 'POST');
+  const body = JSON.parse(p.body);
+  assert(p.url === LB_URL, 'POST url ' + p.url);
+  assert(JSON.stringify(body) === JSON.stringify({ game_slug: 'chroma-frontier', mode: 'map:ring', nickname: 'Prism Fan', score: 13, wave: 13 }), 'POST body ' + p.body);
+  assert(p.headers.apikey === LB_KEY && p.headers.authorization === 'Bearer ' + LB_KEY && p.headers.prefer === 'return=minimal' && /application\/json/.test(p.headers['content-type']), 'POST headers');
+  assert(await G(page, () => localStorage.getItem('chroma-frontier.lb.nick')) === 'Prism Fan', 'nickname remembered');
+  await G(page, () => window.__cf.showGameOver());
+  assert(await page.locator('#lbNick').count() === 0 && posts() === 1, 'no second post in the same run');
+  // the GET carries the filters
+  const g = lbReqs.find(r => r.method === 'GET');
+  const u = new URL(g.url);
+  assert(u.origin + u.pathname === LB_URL && u.searchParams.get('game_slug') === 'eq.chroma-frontier' && u.searchParams.get('order') === 'score.desc,created_at.asc' && u.searchParams.get('limit') === '20' && u.searchParams.get('mode') === 'eq.map:ring', 'GET query ' + g.url);
+  assert(lbReqs.every(r => r.method === 'GET' || r.method === 'POST'), 'only SELECT / INSERT');
+  // ranking sheet shows the rows, daily mode maps to 'daily'
+  await page.click('[data-a=lbview]');
+  await page.waitForSelector('.lbr');
+  assert(await page.locator('.lbr').count() === 12, 'Top list rendered');
+  await G(page, () => window.__cf.newRun({ daily: true }));
+  await endRun(page, { revived: true, wave: 5 });
+  await page.waitForSelector('#lbNick');
+  assert(await page.inputValue('#lbNick') === 'Prism Fan', 'nickname prefilled');
+  await page.click('[data-a=lbpost]');
+  await page.waitForFunction(() => window.__cf.S.lb === 'sent', null, { timeout: 5000 });
+  assert(JSON.parse(lbReqs.filter(r => r.method === 'POST')[1].body).mode === 'daily', 'daily run posts mode daily');
+  await page.screenshot({ path: `${SHOTS}/v14_ranking_posted.png` });
+  assert(errors.length === 0, errors.join(' | '));
+  await ctx.close();
+});
+
+await test('v1.4 ranking: "post now" at a revivable game over ends the run (no revive left) and shows the form', async () => {
+  const { page, errors, ctx, lbReqs } = await open({ viewport: DESK, query: '?nosdk=1&test=1&lb=on', lbRoute: lbMock() });
+  await endRun(page, { revived: false, wave: 6 });
+  await page.click('[data-a=lbforfeit]');
+  await page.waitForSelector('#lbNick');
+  assert(await page.locator('[data-a=revad], [data-a=revgem], [data-a=revfree]').count() === 0, 'revive gone after choosing to post');
+  assert(lbReqs.filter(r => r.method === 'POST').length === 0, 'nothing sent before Post');
+  assert(errors.length === 0, errors.join(' | '));
+  await ctx.close();
+});
+
+await test('v1.4 ranking failures: POST 500, aborted and hanging GETs fall back quietly (no errors, game keeps running)', async () => {
+  for (const mock of [{ post: 500, get: 'abort' }, { post: 'abort', get: 'hang' }]) {
+    const { page, errors, ctx, lbReqs } = await open({ viewport: DESK, query: '?nosdk=1&test=1&lb=on', lbRoute: lbMock(mock) });
+    await page.evaluate(() => document.getElementById('btnPause').click());
+    await page.click('[data-a=rank]');
+    await page.waitForFunction(() => /unavailable/.test(document.getElementById('lbList')?.textContent || ''), null, { timeout: 6000 });
+    await page.click('[data-a=back]');
+    await page.click('[data-a=resume]');
+    assert(await G(page, () => window.__cf.S.mode) === 'play', 'game resumes');
+    await endRun(page, { revived: true, wave: 8 });
+    await page.waitForSelector('#lbNick');
+    await page.fill('#lbNick', 'Tester');
+    await page.click('[data-a=lbpost]');
+    await page.waitForFunction(() => window.__cf.S.lb === 'failed', null, { timeout: 6000 });
+    assert(/failed/.test(await page.textContent('#lbBox')), 'failure line shown');
+    assert(lbReqs.filter(r => r.method === 'POST').length === 1, 'no retry');
+    await page.click('[data-a=again]');
+    await page.waitForFunction(() => window.__cf.S.mode === 'play', null, { timeout: 8000 });
+    assert(errors.length === 0, errors.join(' | '));
+    await ctx.close();
   }
 });
 

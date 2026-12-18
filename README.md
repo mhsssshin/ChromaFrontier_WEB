@@ -5,7 +5,7 @@ A web merge-defense game built for **CrazyGames**: summon primary-color elementa
 It is a web reimagining of the original *Chroma Frontier* (R/B/Y element identity, 2nd-color fusion, white/black ultimates). It uses that project's own art and the OFL-licensed Jua font.
 
 - Plain TypeScript + Canvas 2D, bundled with Vite. No game framework.
-- **Build: 10 files, ~647 KB** (zip ~532 KB). Initial download is far below the 20 MB mobile limit.
+- **Build: 10 files, ~677 KB** (zip ~545 KB). Initial download is far below the 20 MB mobile limit.
 - CrazyGames **HTML5 SDK v3**: loading/gameplay events, happytime, midgame + rewarded ads, Data-module saves, `muteAudio` setting, locale.
 - Desktop + mobile, landscape + portrait, mouse/touch/keyboard, inside an iframe.
 
@@ -14,6 +14,15 @@ It is a web reimagining of the original *Chroma Frontier* (R/B/Y element identit
 | ![](docs/screens/desktop_gameplay_crests.jpg) | ![](docs/screens/desktop_skill_pick.jpg) | ![](docs/screens/mobile_portrait_390x844.jpg) |
 | **Maps + Daily Challenge** | **Chroma Shifter boss** | **Game over: cause, missions, unlocks** |
 | ![](docs/screens/desktop_maps_daily.jpg) | ![](docs/screens/desktop_boss_shifter.jpg) | ![](docs/screens/mobile_game_over.jpg) |
+
+## v1.4.0 (desktop controls, D1 goal badge, optional online ranking)
+
+- **Mouse play without dragging** (`pointer: fine` or a view ≥ 900 px wide): click a tower to select it, then click an empty tile to move it or a matching tower to merge / fuse. A non-matching tower just becomes the new selection (no accidental swaps). Dragging works as before, and phones keep their tap-to-inspect behaviour.
+- **Hover feedback**: the tower under the mouse shows its range circle; with a tower selected, hovering another one shows the same merge preview as a drag (glowing targets, result icon and `R★1 + Y★1 → O★1` label), and hovering an empty tile previews the conduit links.
+- **Keyboard**: `1`–`3` buy a market slot, `4` / `S` summon, `Space` fights the next wave in the break or pauses during a wave (and resumes from the pause menu), `R` rerolls the market, `A` toggles AUTO-WAVE, `Esc` cancels the selection, `F` changes speed, `N` / `P` / `M` as before. A small translucent key bar sits in its own strip under the board (mouse + landscape ≥ 900 px only; the board is laid out above it, so it never covers a tile) and is hidden on phones.
+- **Right-hand intel**: a *Next: wave N* row (boss name + icon, or the next wave's crest and the tower it is weak to) that stays visible during the break on desktop, plus a *Grid links* summary (AMP / REL / MNT modules and conduit count).
+- **D1 goal badge** on the pause and game-over sheets: one line with the nearest shard goal (`Attack +8%: 💎12 more`, or *Ready to buy*) and a live *Daily resets in h:mm:ss* countdown.
+- **Optional online ranking** (shared Supabase table, `game_slug: 'chroma-frontier'`, modes `map:ring` / `map:cross` / `map:twin` / `daily`, score = wave): a 🏆 Ranking sheet from the pause menu and the game-over sheet (mode tabs, Top 20, mode badges, your local best), and a nickname form at the **final** game over only — a game over that still offers a revive shows no form (a revive would raise the wave after a row that can never be updated), only an explicit *Post to ranking (ends the run)* button. One post per run, Skip always available, nothing is sent before *Post*, the last nickname is remembered (`chroma-frontier.lb.nick`). Requests are made only with the real SDK outside `isOfflineMode` and while `navigator.onLine`; the stub (`?nosdk=1`, other sites) shows *Ranking unavailable · Your best: N*. Every call has a 3.5 s timeout and never throws or blocks the game. QA flag: `?test=1&lb=on` forces the online path for the mocked e2e tests.
 
 ## v1.3.2 (top-bar HUD on phones)
 
@@ -85,7 +94,7 @@ It is a web reimagining of the original *Chroma Frontier* (R/B/Y element identit
 ```bash
 npm install
 npm run dev          # http://localhost:5173  (real SDK runs in "local" mode on localhost)
-npm run build        # typecheck -> dist/ -> release/chroma-frontier-web-v1.3.2.zip
+npm run build        # typecheck -> dist/ -> release/chroma-frontier-web-v1.4.0.zip
 npm test             # headless Playwright QA against dist/ (needs `npx playwright install chromium`)
 npm run balance      # bots play the real simulation (casual + reasonable), prints the wave distribution per meta level/map
 ```
@@ -158,12 +167,12 @@ Technical (verified, see `tests/QA_CHECKLIST.md`):
 - [x] Works with adblock; ads only via SDK; unfilled ads handled.
 - [x] Relative paths only; 10 files; 599 KB; no external requests except the SDK.
 - [x] No midgame ad in the first 3 minutes of a session (and ≥ 3 min between midgames); the meta "starter pick" after wave 2 never shows an ad.
-- [x] 16:9 iframe sizes (800×450 → 1920×1080), mobile portrait/landscape, touch + mouse + keyboard; no Escape/Ctrl+W bindings; `user-select:none`, context menu blocked, no page scroll.
+- [x] 16:9 iframe sizes (800×450 → 1920×1080), mobile portrait/landscape, touch + mouse + keyboard; no Ctrl+W bindings, `Esc` only cancels a tower selection (nothing is lost if the browser takes it to leave fullscreen); `user-select:none`, context menu blocked, no page scroll.
 - [x] English UI; Korean selected from the SDK locale; no custom fullscreen button; no cross-promotion; PEGI-12 friendly (cartoon, no blood).
 - [x] Pause on tab hide / blur, plus an iOS `AudioContext.resume()` on `touchend`.
 
 What **you** need to do in the [Developer Portal](https://developer.crazygames.com/):
-1. Create the game → upload `release/chroma-frontier-web-v1.3.2.zip` as **HTML5** (index.html at the zip root) or the single-file build `release/chroma-frontier-single.html` (built with `python3 scripts/bundle_single.py dist`).
+1. Create the game → upload `release/chroma-frontier-web-v1.4.0.zip` as **HTML5** (index.html at the zip root) or the single-file build `release/chroma-frontier-single.html` (built with `python3 scripts/bundle_single.py dist`).
 2. Settings: orientation **both**, mobile **yes**; **Progress save: "Yes, using the Data module"**.
 3. Paste the description/controls/tags from `store_assets/listing.md`; upload the 3 covers (1920×1080, 800×1200, 800×800) and the 2 preview videos (`preview_landscape_1920x1080.mp4`, `preview_portrait_1080x1620.mp4`).
 4. Record 2 preview videos (15–20 s, no sound, no cursor): landscape 1080p 16:9 and portrait 1080p 2:3. Tip: play at 1.5x, show a merge → fusion → boss kill → skill pick.

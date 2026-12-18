@@ -70,9 +70,11 @@ for inline_png in ('logo', 'finger', 'gem'):
 leftover = re.findall(r'(?:src|href)="\./assets/[^"]*"', html)
 if leftover:
     sys.exit('unresolved asset references: %s' % leftover)
-# the game must not fetch anything else besides the SDK
-external = [u for u in re.findall(r'https?://[^"\'\s)]+', html.replace('https://sdk.crazygames.com/crazygames-sdk-v3.js', ''))
-            if not u.startswith('http://www.w3.org/')]
+# the game must not fetch anything else besides the SDK and (v1.4) the optional Supabase leaderboard,
+# which is the exact REST endpoint of the shared `leaderboards` table and nothing else on that host
+LEADERBOARD_URL = 'https://waevdbksckdgdnazmtkl.supabase.co/rest/v1/leaderboards'
+external = [u for u in re.findall(r'https?://[^"\'\s)`$]+', html.replace('https://sdk.crazygames.com/crazygames-sdk-v3.js', ''))
+            if not u.startswith('http://www.w3.org/') and u != LEADERBOARD_URL]
 if external:
     sys.exit('unexpected external references: %s' % external[:5])
 

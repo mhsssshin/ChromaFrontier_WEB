@@ -17,7 +17,15 @@ const page = await ctx.newPage();
 const errors = [], requests = [];
 page.on('pageerror', e => errors.push('pageerror ' + e.message));
 page.on('console', m => { if (m.type() === 'error' && !/ERR_FAILED|net::|Failed to load resource/.test(m.text())) errors.push(m.text()); });
-page.on('request', r => { if (!/sdk\.crazygames/.test(r.url()) && !r.url().startsWith('http://localhost:4503')) requests.push(r.url()); });
+// v1.4: the Supabase leaderboard endpoint is an allowed host, but ?nosdk=1 is offline for it, so expect 0 calls there
+const LB_URL = 'https://waevdbksckdgdnazmtkl.supabase.co/rest/v1/leaderboards';
+const lbRequests = [];
+await ctx.route(/supabase\.co/, r => r.abort());
+page.on('request', r => {
+  const u = r.url();
+  if (u.startsWith(LB_URL)) { lbRequests.push(u); return; }
+  if (!/sdk\.crazygames/.test(u) && !u.startsWith('http://localhost:4503')) requests.push(u);
+});
 await page.addInitScript(() => localStorage.clear());
 await page.goto('http://localhost:4503/index.html?nosdk=1&test=1');
 await page.waitForFunction(() => window.__cf && window.__cf.game, null, { timeout: 25000 });
@@ -49,5 +57,21 @@ const visual = await page.evaluate(async () => {
   return { lit };
 });
 await page.screenshot({ path: `${OUT}/single_1249x667.png` });
-console.log(JSON.stringify({ ...st, koreanPixels: visual.lit, requests: requests.slice(0, 5), errors }, null, 1));
+// v1.4: open the ranking sheet and a final game over offline: fallback text, no request, no error
+const lb = await page.evaluate(async () => {
+  const cf = window.__cf;
+  cf.showLeaderboard(null);
+  await new Promise(r => setTimeout(r, 300));
+  const txt = document.getElementById('lbList')?.textContent || '';
+  return { online: cf.LB.online, sheet: txt };
+});
+console.log(JSON.stringify({ ...st, koreanPixels: visual.lit, requests: requests.slice(0, 5), lbRequests, lb, errors }, null, 1));
 await browser.close(); srv.close();
+const fail = [];
+if (errors.length) fail.push('console errors');
+if (requests.length) fail.push('unexpected requests');
+if (lbRequests.length) fail.push('leaderboard requests while offline');
+if (lb.online) fail.push('leaderboard online under ?nosdk=1');
+if (!st.fonts || visual.lit < 50) fail.push('font');
+if (fail.length) { console.error('single_check FAILED:', fail.join(', ')); process.exit(1); }
+console.log('single_check OK');
