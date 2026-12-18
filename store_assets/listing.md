@@ -25,23 +25,28 @@ The recipe and weakness table stays on screen at all times, so the color rules a
 
 ## Controls
 **Mouse / touch**
-- Drag a tower onto another tower to merge it (matching towers glow while you drag).
+- Drag a tower onto another tower to merge or fuse them (matching targets glow while you drag and show the result).
 - Drag a tower onto an empty tile to move it.
-- Tap a tower to see its range, damage and which crests it is strong against.
+- Desktop mouse: click a tower to select it, then click an empty tile to move it or click a matching tower to merge / fuse. A non-matching tower just becomes the new selection.
+- Tap a tower to see its range, damage and which crests it is strong against (hover with the mouse on desktop).
 - Place your strongest tower on a golden Prism tile (+35% damage).
 - Tap **Summon** to add a random tower (costs gold).
 - Tap a market slot to buy it; reroll once per wave for free, then for gold or an ad.
 - Tap a locked tile and pay gold (or watch an ad between waves) to open it.
-- AUTO-WAVE toggle (from wave 3): hold each break until you press **FIGHT WAVE**.
+- AUTO-WAVE toggle (from wave 3): turn it off to hold each break until you press **FIGHT WAVE**.
 - Speed button: switch between 1x and 1.5x (2x with a boost).
-
 - Pause menu / game over: **Maps** opens the map list and the Daily Challenge.
 
 **Keyboard**
-- Space / S: Summon
-- 1 / 2 / 3: game speed
+- 1 / 2 / 3: buy the matching market slot
+- 4 / S: Summon
+- Space: start the next wave during a break, or pause during a wave; resumes from the pause menu
+- R: reroll the market (free reroll first, then gold)
+- A: toggle AUTO-WAVE on/off
+- F: change game speed (1x, 1.5x, 2x with a boost)
+- Esc: cancel the tower selection
 - N: start the next wave early
-- P: pause
+- P: pause / resume
 - M: mute
 
 ## Tags (suggested)
