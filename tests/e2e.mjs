@@ -1507,6 +1507,36 @@ await test('v1.4 ranking failures: POST 500, aborted and hanging GETs fall back 
   }
 });
 
+await test('v1.4 ranking on the owner portal: mhsssshin.github.io (no SDK) is online, any other host stays offline', async () => {
+  const { extname, join } = await import('path');
+  const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.woff2': 'font/woff2', '.txt': 'text/plain' };
+  for (const [origin, online] of [['https://mhsssshin.github.io', true], ['https://example.com', false]]) {
+    const ctx = await browser.newContext({ locale: 'en-US', viewport: DESK });
+    const reqs = [];
+    await ctx.route(/supabase\.co/, r => { reqs.push(r.request().method()); return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(LB_ROWS) }); });
+    await ctx.route('https://sdk.crazygames.com/**', r => r.abort());
+    await ctx.route(origin + '/**', r => {
+      const path = new URL(r.request().url()).pathname.replace(/^\/games\/chroma-frontier\//, '') || 'index.html';
+      const f = join('dist', path);
+      if (!existsSync(f)) return r.fulfill({ status: 404, body: '' });
+      return r.fulfill({ status: 200, contentType: TYPES[extname(f)] || 'application/octet-stream', body: readFileSync(f) });
+    });
+    const page = await ctx.newPage();
+    const errors = [];
+    page.on('pageerror', e => errors.push(e.message));
+    await page.goto(origin + '/games/chroma-frontier/index.html?test=1');
+    await page.waitForFunction(() => window.__cf && window.__cf.game, null, { timeout: 20000 });
+    const st = await G(page, () => ({ online: window.__cf.LB.online, real: window.__cf.sdk.real }));
+    assert(!st.real && st.online === online, `${origin}: online=${st.online} real=${st.real}`);
+    await G(page, () => { window.__cf.closeIntro?.(); window.__cf.showLeaderboard(null); });
+    await page.waitForTimeout(800);
+    if (online) assert(reqs.includes('GET') && await page.locator('.lbr').count() === 12, 'portal fetched the Top list');
+    else assert(reqs.length === 0, 'no request from another host');
+    assert(errors.length === 0, errors.join(' | '));
+    await ctx.close();
+  }
+});
+
 await test('soak: 75s at 2x with bot merges, no errors, stable frame loop', async () => {
   const { page, errors, ctx } = await open({ query: '?nosdk=1&test=1' });
   await G(page, () => {
