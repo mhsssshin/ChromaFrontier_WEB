@@ -23,7 +23,7 @@ It is a web reimagining of the original *Chroma Frontier* (R/B/Y element identit
   - **R**: area fire plus a small burn that stacks up to 15% of a hit.
   - **B**: piercing slow specialist, slow 40%/1.3 s base, no knockback.
   - **Y**: 4-chain, shatters shields ×3.
-  - **O**: chain of fire blasts that set every foe hit burning. **It no longer stuns**; the Magma card lengthens the burn.
+  - **O**: chain of fire blasts that set every foe hit burning (24% of the blast per second for 2.5 s). **It no longer stuns**; the Magma card lengthens the burn.
   - **G**: armor shred plus acid pool.
   - **P**: the weakened gravity well.
 - **60 s wave clock**: a wave that is not cleared within 60 s (boss waves 78 s) starts the next wave on top, with the foes still on the board (classic TD).

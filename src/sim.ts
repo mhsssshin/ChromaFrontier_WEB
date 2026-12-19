@@ -917,8 +917,8 @@ export class Game {
             for (const o of this.inRange(e.x, e.y, r)) {
               const d = dmg * m * (o === e ? 1 : 0.5);
               this.damage(o, d, 'O', o === e);
-              o.burnT = Math.max(o.burnT, 2 + 0.6 * mg);
-              o.burnDps = Math.max(o.burnDps, d * (0.16 + 0.05 * mg));
+              o.burnT = Math.max(o.burnT, 2.5 + 0.6 * mg);
+              o.burnDps = Math.max(o.burnDps, d * (0.24 + 0.05 * mg));
             }
             this.events.push({ t: 'boom', x: e.x, y: e.y, r, col: 'O' });
           } else this.damage(e, dmg * m, 'Y');
