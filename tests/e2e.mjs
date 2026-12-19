@@ -37,7 +37,7 @@ function assert(c, msg) { if (!c) throw new Error('assert: ' + msg); }
 const srv = await serve('dist', PORT);
 const browser = await chromium.launch();
 
-async function open({ query = '?nosdk=1&test=1', viewport = { width: 1216, height: 684 }, touch = false, realSdk = false, fresh = true, ctx: existing, intro = false, lbRoute = null, locale = 'en-US' } = {}) {
+async function open({ query = '?nosdk=1&test=1', viewport = { width: 1216, height: 684 }, touch = false, realSdk = false, fresh = true, ctx: existing, intro = false, lbRoute = null, locale = 'en-US', clock = null } = {}) {
   const ctx = existing || await browser.newContext({ locale, viewport, hasTouch: touch, isMobile: touch, deviceScaleFactor: 1 });
   // v1.4: every request to the leaderboard host is recorded; it is aborted unless the test mocks it
   const lbReqs = [];
@@ -58,6 +58,10 @@ async function open({ query = '?nosdk=1&test=1', viewport = { width: 1216, heigh
     errors.push('console: ' + tx);
   });
   if (fresh) await page.addInitScript(() => { if (!sessionStorage.getItem('kept')) { localStorage.clear(); sessionStorage.setItem('kept', '1'); } });
+  // v1.6: the holiday event follows the UTC calendar; every older test runs with it off (?holiday=0) so
+  // its pixels and sheets do not depend on the date. Holiday tests pass ?holiday=… or a fake clock.
+  if (clock) await page.clock.setFixedTime(new Date(clock));
+  if (!/holiday=/.test(query) && !clock) query += (query.includes('?') ? '&' : '?') + 'holiday=0';
   await page.goto(BASE + query);
   await page.waitForFunction(() => window.__cf && window.__cf.game, null, { timeout: 15000 });
   // v1.3.1: the session's intro sheet (first-run goal card / pre-run Daily Challenge) is dismissed here;
@@ -1792,6 +1796,180 @@ await test('v1.5 save v3 -> v4: everything kept, quests added (1 ticket); a bad 
     assert(sv.quests.day === await G(page, () => window.__cf.utcDay()), 'rolled to today');
     const raw = await G(page, () => JSON.parse(localStorage.getItem('chromaFrontier.save.v1')));
     assert(raw.v === 4 && raw.quests, 'v4 written');
+    assert(errors.length === 0, errors.join(' | '));
+    await ctx.close();
+  }
+});
+
+// ---------------------------------------------------------------- v1.6 holiday event
+const bgPixel = (page) => G(page, () => { const c = window.__cf.R.bg; if (!c) return null; const d = c.getContext('2d').getImageData(3, c.height - 4, 1, 1).data; return [d[0], d[1], d[2]]; });
+const winterPx = (p) => p && p[1] >= 70 && p[2] >= 110;   // ice blue bottom (#2f6596)
+const defaultPx = (p) => p && p[1] < 50 && p[2] < 90;     // violet dusk bottom (#2a1f4a)
+
+await test('v1.6 holiday: UTC Dec 20 - Jan 5 every year, ?holiday=1 / ?holiday=0 overrides, snow + winter sky + toggle', async () => {
+  // calendar (pure, no override)
+  {
+    const { page, ctx } = await open({ viewport: DESK, query: '?nosdk=1&test=1&holiday=0' });
+    const cal = await G(page, () => ['2026-12-19T23:59:59Z', '2026-12-20T00:00:00Z', '2026-12-31T12:00:00Z', '2027-01-01T00:00:00Z', '2027-01-05T23:59:59Z', '2027-01-06T00:00:00Z', '2027-12-24T00:00:00Z', '2026-07-01T00:00:00Z'].map(d => window.__cf.holidayInSeason(Date.parse(d))));
+    assert(JSON.stringify(cal) === JSON.stringify([false, true, true, true, true, false, true, false]), 'season ' + JSON.stringify(cal));
+    await ctx.close();
+  }
+  // forced on: desktop 40-60 flakes, phone 30, winter pixels, toggle in the pause sheet
+  for (const [viewport, touch, lo, hi] of [[DESK, false, 40, 60], [{ width: 390, height: 844 }, true, 30, 30]]) {
+    const { page, errors, ctx } = await open({ viewport, touch, query: '?nosdk=1&test=1&holiday=1' });
+    await page.waitForTimeout(300);
+    const h = await G(page, () => window.__cf.holiday);
+    assert(h.on && h.skin && h.snow >= lo && h.snow <= hi, 'holiday on, snow ' + JSON.stringify(h));
+    assert(winterPx(await bgPixel(page)), 'winter sky pixel ' + JSON.stringify(await bgPixel(page)));
+    await page.evaluate(() => document.getElementById('btnPause').click());
+    assert(await G(page, () => !!document.querySelector('#sheet [data-t=holidaySkin]')), 'holiday skin toggle in settings');
+    await page.click('#sheet [data-a=resume]');
+    await setBoard(page, [[11, 'R', 3], [13, 'B', 2]]);
+    await page.waitForTimeout(400);
+    await page.screenshot({ path: `${SHOTS}/v16_holiday_${viewport.width}x${viewport.height}.png` });
+    assert(errors.length === 0, errors.join(' | '));
+    await ctx.close();
+  }
+  // forced off / outside the season (fake clock, no override) / inside the season by the clock
+  for (const o of [{ query: '?nosdk=1&test=1&holiday=0' }, { query: '?nosdk=1&test=1', clock: '2027-01-06T08:00:00Z' }, { query: '?nosdk=1&test=1', clock: '2026-12-19T20:00:00Z' }]) {
+    const { page, errors, ctx } = await open({ viewport: DESK, ...o });
+    await page.waitForTimeout(300);
+    const h = await G(page, () => window.__cf.holiday);
+    assert(!h.on && !h.skin && h.snow === 0, 'holiday off ' + JSON.stringify([o, h]));
+    assert(defaultPx(await bgPixel(page)), 'default sky pixel ' + JSON.stringify(await bgPixel(page)));
+    await page.evaluate(() => document.getElementById('btnPause').click());
+    assert(await G(page, () => !document.querySelector('#sheet [data-t=holidaySkin]') && !/🎄/.test(document.querySelector('#sheet [data-a=quests]').textContent)), 'no toggle, no holiday counter');
+    assert(errors.length === 0, errors.join(' | '));
+    await ctx.close();
+  }
+  {
+    const { page, ctx } = await open({ viewport: DESK, query: '?nosdk=1&test=1', clock: '2026-12-25T10:00:00Z' });
+    await page.waitForTimeout(300);
+    const h = await G(page, () => window.__cf.holiday);
+    assert(h.on && h.skin && h.snow > 0, 'on by the calendar (Dec 25) ' + JSON.stringify(h));
+    await ctx.close();
+  }
+});
+
+await test('v1.6 holiday skin toggle: off clears the winter sky, snow and accents at once and stays off after reload', async () => {
+  const { page, errors, ctx } = await open({ viewport: DESK, query: '?nosdk=1&test=1&holiday=1' });
+  await page.evaluate(() => document.getElementById('btnPause').click());
+  await page.click('#sheet [data-t=holidaySkin]');
+  await page.click('#sheet [data-a=resume]');
+  await page.waitForTimeout(200);
+  let h = await G(page, () => ({ ...window.__cf.holiday, set: window.__cf.save.settings.holidaySkin }));
+  assert(h.on && !h.skin && h.snow === 0 && h.set === false, 'skin off, event still on ' + JSON.stringify(h));
+  assert(defaultPx(await bgPixel(page)), 'default palette back');
+  await page.reload(); await page.waitForFunction(() => window.__cf && window.__cf.game);
+  await G(page, () => window.__cf.closeIntro());
+  await page.waitForTimeout(300);
+  h = await G(page, () => window.__cf.holiday);
+  assert(h.on && !h.skin && h.snow === 0, 'still off after reload ' + JSON.stringify(h));
+  // and back on
+  await page.evaluate(() => document.getElementById('btnPause').click());
+  await page.click('#sheet [data-t=holidaySkin]');
+  await page.click('#sheet [data-a=resume]');
+  await page.waitForTimeout(200);
+  h = await G(page, () => window.__cf.holiday);
+  assert(h.skin && h.snow > 0 && winterPx(await bgPixel(page)), 'on again ' + JSON.stringify(h));
+  assert(errors.length === 0, errors.join(' | '));
+  await ctx.close();
+});
+
+await test('v1.6 holiday 5-day streak: 1 run or all 3 quests credit a day once; day 5 pays +100 + frame once; nothing after Jan 5', async () => {
+  const CLK = '2026-12-25T10:00:00Z';
+  const { page, errors, ctx } = await open({ viewport: DESK, query: '?nosdk=1&test=1', clock: CLK });
+  await setBoard(page, []);
+  // a) one run (wave 1 reached, then game over) credits today once
+  await endRun(page, { revived: true, wave: 1 });
+  let h = await G(page, () => window.__cf.holiday);
+  assert(h.on && JSON.stringify(h.days) === '["2026-12-25"]', 'run credits today ' + JSON.stringify(h));
+  await G(page, () => window.__cf.newRun({ map: 'ring' }));
+  await endRun(page, { revived: true, wave: 3 });
+  h = await G(page, () => window.__cf.holiday);
+  assert(h.days.length === 1, 'same day: no second credit ' + JSON.stringify(h));
+  await page.waitForTimeout(1300);
+  assert(/Holiday day 1\/5/.test(await G(page, () => [...document.querySelectorAll('#toast .toast')].map(e => e.textContent).join('|'))), 'day toast');
+  // a run that never reached wave 1 does not count
+  await G(page, () => { const cf = window.__cf; cf.save.holiday.days = []; cf.newRun({ map: 'ring' }); cf.game.wave = 0; cf.S.mode = 'play'; cf.game.over = true; cf.game.events.push({ t: 'over' }); });
+  await page.waitForTimeout(300);
+  assert((await G(page, () => window.__cf.holiday)).days.length === 0, 'wave 0 does not count');
+  // b) the quest path: the streak day of the daily quests credits today
+  await G(page, () => { const cf = window.__cf; cf.closeModal?.(); cf.questBump('fuse', 3, 'add'); cf.questBump('wave', 5, 'max'); });
+  assert((await G(page, () => window.__cf.holiday)).days.length === 0, 'two quests are not enough');
+  await G(page, () => window.__cf.questBump('daily', 1, 'max'));
+  h = await G(page, () => window.__cf.holiday);
+  assert(JSON.stringify(h.days) === '["2026-12-25"]', 'all 3 quests credit today ' + JSON.stringify(h));
+  // c) day 5 pays once; earlier-year days do not count
+  const sh0 = await G(page, () => { const cf = window.__cf; cf.save.holiday.days = ['2025-12-28', '2025-12-29', '2025-12-30', '2025-12-31', '2026-12-21', '2026-12-22', '2026-12-23']; return cf.save.shards; });
+  assert((await G(page, () => window.__cf.holiday)).days.length === 3, 'last year\'s days ignored');
+  await G(page, () => window.__cf.save.holiday.days.push('2026-12-24'));
+  assert(await G(page, () => window.__cf.holidayCredit()), 'credit for Dec 25 (5th day)');
+  h = await G(page, () => ({ ...window.__cf.holiday, sh: window.__cf.save.shards }));
+  assert(h.days.length === 5 && h.claimed && h.sh === sh0 + 100 && h.frame, 'day 5: +100 and the frame ' + JSON.stringify(h));
+  assert(!h.allDays.some(d => d.startsWith('2025')), 'old-season days pruned');
+  await page.waitForTimeout(1400);
+  assert(/Holiday frame unlocked/.test(await G(page, () => [...document.querySelectorAll('#toast .toast')].map(e => e.textContent).join('|'))), 'reward toast');
+  // no second payout, even on a 6th day
+  await G(page, () => { const cf = window.__cf; cf.save.holiday.days = cf.save.holiday.days.filter(d => d !== '2026-12-25').concat('2026-12-20'); });
+  await G(page, () => window.__cf.holidayCredit());
+  assert(await G(page, () => window.__cf.save.shards) === sh0 + 100, 'no second payout');
+  // the reward does not depend on the skin setting: with the skin off it is still credited
+  await G(page, () => { const cf = window.__cf; cf.save.settings.holidaySkin = false; cf.applyHolidaySkin(); });
+  h = await G(page, () => window.__cf.holiday);
+  assert(h.claimed && !h.skin && !h.frame, 'skin off hides the frame, keeps the reward ' + JSON.stringify(h));
+  // quest sheet + button show the counter during the event
+  await G(page, () => window.__cf.showQuests());
+  const box = await G(page, () => ({ box: !!document.getElementById('holidayBox'), dots: document.querySelectorAll('#holidayBox .hd.on').length, txt: document.getElementById('holidayBox')?.textContent }));
+  assert(box.box && box.dots === 5 && /Holiday streak 5\/5/.test(box.txt) && /unlocked/.test(box.txt), 'holiday box ' + JSON.stringify(box));
+  assert(errors.length === 0, errors.join(' | '));
+  await ctx.close();
+  // d) after Jan 5: no credit, no UI
+  {
+    const { page, errors, ctx } = await open({ viewport: DESK, query: '?nosdk=1&test=1', clock: '2027-01-06T10:00:00Z' });
+    await setBoard(page, []);
+    await endRun(page, { revived: true, wave: 4 });
+    const h2 = await G(page, () => ({ ...window.__cf.holiday, sh: window.__cf.save.shards }));
+    assert(!h2.on && h2.allDays.length === 0, 'no credit after the event ' + JSON.stringify(h2));
+    assert(await G(page, () => !/🎄/.test(document.querySelector('#sheet [data-a=quests]').textContent)), 'no 🎄 on the quest button');
+    await G(page, () => window.__cf.showQuests());
+    assert(await G(page, () => !document.getElementById('holidayBox')), 'no holiday box');
+    assert(errors.length === 0, errors.join(' | '));
+    await ctx.close();
+  }
+  // e) saves: v3 gains the defaults; a messy v4 holiday block is cleaned; skin setting validated
+  const v3 = { v: 3, shards: 50, upg: {}, settings: { music: true, sfx: true, lang: 'en', autoWave: true }, tutorialDone: true, best: 5, runs: 2, totalShards: 50, maps: {}, lastMap: 'ring', missions: [], daily: { date: '', best: 0, claimed: false, streak: 0, last: '' }, hints: {} };
+  for (const [src, check] of [
+    [v3, (sv) => sv.v === 4 && sv.shards === 50 && sv.settings.holidaySkin === true && sv.holiday.days.length === 0 && sv.holiday.claimed === false],
+    [{ ...v3, v: 4, settings: { ...v3.settings, holidaySkin: 'no' }, holiday: { days: ['2026-12-22', 'bad', 5, '2026-12-21', '2026-12-22'], claimed: 'yes' } },
+      (sv) => sv.v === 4 && sv.settings.holidaySkin === true && JSON.stringify(sv.holiday.days) === '["2026-12-21","2026-12-22"]' && sv.holiday.claimed === false],
+    [{ ...v3, v: 4, settings: { ...v3.settings, holidaySkin: false }, holiday: { days: ['2026-12-21'], claimed: true } },
+      (sv) => sv.settings.holidaySkin === false && sv.holiday.claimed === true && sv.holiday.days.length === 1],
+  ]) {
+    const ctx2 = await browser.newContext({ locale: 'en-US', viewport: DESK });
+    await ctx2.addInitScript(s => { if (!sessionStorage.getItem('seeded')) { sessionStorage.setItem('seeded', '1'); localStorage.setItem('chromaFrontier.save.v1', s); } }, JSON.stringify(src));
+    const { page, errors } = await open({ ctx: ctx2, fresh: false });
+    const sv = await G(page, () => window.__cf.save);
+    assert(check(sv), 'migrated ' + JSON.stringify({ settings: sv.settings, holiday: sv.holiday, v: sv.v }));
+    assert(errors.length === 0, errors.join(' | '));
+    await ctx2.close();
+  }
+});
+
+await test('v1.6 holiday layout: quest sheet + quest button + HUD fit with no overlap or clipping (1280x720, 390x844 x EN/KO)', async () => {
+  for (const viewport of [DESK, { width: 390, height: 844 }]) for (const locale of ['en-US', 'ko-KR']) {
+    const { page, errors, ctx } = await open({ viewport, touch: viewport !== DESK, locale, query: '?nosdk=1&test=1&holiday=1' });
+    await G(page, () => { window.__cf.save.holiday.days = [window.__cf.utcDay()]; });
+    const hud = await G(page, () => { const h = document.getElementById('hud'); const kids = [...h.children].filter(e => !e.classList.contains('hidden') && e.getBoundingClientRect().width > 0).map(e => e.getBoundingClientRect()); let ov = 0; for (let i = 0; i < kids.length; i++) for (let j = i + 1; j < kids.length; j++) { const a = kids[i], b = kids[j]; if (a.left < b.right - 0.5 && b.left < a.right - 0.5 && a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5) ov++; } return { over: h.scrollWidth - h.clientWidth, ov }; });
+    assert(hud.over <= 0 && hud.ov === 0, 'HUD fits ' + JSON.stringify([viewport, locale, hud]));
+    await page.evaluate(() => document.getElementById('btnPause').click());
+    const qb = await rectOf(page, '#sheet [data-a=quests]');
+    const qbt = await G(page, () => document.querySelector('#sheet [data-a=quests]').textContent);
+    assert(qb.over <= 1 && /🎄1\/5/.test(qbt), 'quest button fits with the holiday counter ' + JSON.stringify([qb, qbt]));
+    await page.click('#sheet [data-a=quests]');
+    const r = await G(page, () => { const sh = document.getElementById('sheet'), r = sh.getBoundingClientRect(); const els = [...sh.querySelectorAll('.mission, .streakbox, .holidaybox, .btn, .note')]; const hb = document.getElementById('holidayBox').getBoundingClientRect(); const sb = document.getElementById('streakBox').getBoundingClientRect(); return { h: sh.scrollWidth - sh.clientWidth, inView: r.top >= -0.5 && r.bottom <= innerHeight + 0.5, kid: Math.max(...els.map(e => e.scrollWidth - e.clientWidth)), boxOverlap: hb.top < sb.bottom - 0.5 && sb.top < hb.bottom - 0.5, minFs: Math.min(...[...sh.querySelectorAll('.note, .mt, .btn')].map(e => parseFloat(getComputedStyle(e).fontSize))) }; });
+    assert(r.h <= 0 && r.inView && r.kid <= 1 && !r.boxOverlap && r.minFs >= 10, 'holiday quest sheet fits ' + JSON.stringify([viewport, locale, r]));
+    await page.screenshot({ path: `${SHOTS}/v16_quests_${viewport.width}x${viewport.height}_${locale.slice(0, 2)}.png` });
     assert(errors.length === 0, errors.join(' | '));
     await ctx.close();
   }

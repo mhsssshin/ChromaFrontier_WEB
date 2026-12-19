@@ -369,3 +369,10 @@ body.kb .brk .intel .ix:not(.next) { display: none; }
 .missions.quests .mission { font-size: 0.95em; }
 .missions.quests .mt .note { font-size: 1em; opacity: .75; }
 .missions.quests .mission.done .mt { color: #9dffc0; }
+
+/* ---------- v1.6 holiday event ---------- */
+.holidaybox { display: flex; flex-direction: column; gap: 0.25em; background: linear-gradient(90deg, #2fb36a1a, #e8344a1a); border: 2px solid #bfe8ff66; border-radius: 0.9em; padding: 0.5em 0.7em; }
+.holidaybox .sthead { display: flex; align-items: center; gap: 0.6em; flex-wrap: wrap; }
+.holidaybox .hdots { display: inline-flex; gap: 0.25em; }
+.holidaybox .hd { width: 0.75em; height: 0.75em; border-radius: 50%; background: #ffffff22; border: 1px solid #ffffff44; }
+.holidaybox .hd.on { background: radial-gradient(circle at 35% 35%, #ff8a9a, #e8344a); border-color: #fff8; box-shadow: 0 0 0.4em #e8344a88; }

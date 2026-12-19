@@ -86,6 +86,7 @@ async function boot() {
 
   LB = new Leaderboard(browserLbHost(SDK, TEST && qs.get('lb') === 'on'));
   R = new Renderer($<HTMLCanvasElement>('cv'));
+  applyHolidaySkin();
   buildStaticUI();
   layout();
   $('loading').classList.add('hidden');
@@ -807,7 +808,8 @@ function resumePlay() { closeModal(); S.mode = 'play'; refreshGameplay(); }
 function settingsHTML() {
   const tg = (k: string, on: boolean) => `<div class="toggle"><span>${t(k)}</span><button class="btn small" data-t="${k}">${on ? t('on') : t('off')}</button></div>`;
   return `${tg('music', save.settings.music)}${tg('sfx', save.settings.sfx)}
-    <div class="toggle"><span>${t('language')}</span><button class="btn small" data-t="lang">${getLang() === 'en' ? 'English' : '한국어'}</button></div>`;
+    <div class="toggle"><span>${t('language')}</span><button class="btn small" data-t="lang">${getLang() === 'en' ? 'English' : '한국어'}</button></div>
+    ${holidayOn() || save.holiday.claimed ? tg('holidaySkin', save.settings.holidaySkin !== false) : ''}`;
 }
 function bindSettings(sh: HTMLElement, reopen: () => void) {
   sh.querySelectorAll<HTMLElement>('[data-t]').forEach(b => b.onclick = () => {
@@ -815,6 +817,7 @@ function bindSettings(sh: HTMLElement, reopen: () => void) {
     const k = b.dataset.t!;
     if (k === 'music') { save.settings.music = !save.settings.music; AUDIO.musicOn = save.settings.music; }
     if (k === 'sfx') { save.settings.sfx = !save.settings.sfx; AUDIO.sfxOn = save.settings.sfx; }
+    if (k === 'holidaySkin') { save.settings.holidaySkin = save.settings.holidaySkin === false; applyHolidaySkin(); }
     if (k === 'lang') { const l: Lang = getLang() === 'en' ? 'ko' : 'en'; save.settings.lang = l; setLang(l); renderRecipes(); renderButtons(); }
     AUDIO.apply(); writeSave(); refreshMute(); updateHUD(true); reopen();
   });
@@ -1474,7 +1477,11 @@ function questBump(id: QuestId, v: number, how: 'add' | 'max') {
   if (p[id] !== before) { writeSave(); checkQuests(); }
 }
 /** a Daily Challenge run that got going counts once it ends (game over or leaving it) */
-function dailyRunQuest() { if (S.daily && game.wave >= 1) questBump('daily', 1, 'max'); }
+function dailyRunQuest() {
+  if (S.daily && game.wave >= 1) questBump('daily', 1, 'max');
+  // v1.6 holiday: any run that reached wave 1 counts as today's holiday day
+  if (game.wave >= 1) holidayCredit();
+}
 /** pays finished quests at once; all three done = a streak day (every 3rd day: bonus + ticket refill) */
 function checkQuests() {
   const q = save.quests;
@@ -1490,6 +1497,7 @@ function checkQuests() {
   if (changed && QUESTS.every(d => q.claimed.includes(d.id)) && q.lastFull !== q.day) {
     q.streak = q.lastFull && dayDiff(q.lastFull, q.day) === 1 ? q.streak + 1 : 1;
     q.lastFull = q.day;
+    holidayCredit();
     if (q.streak % 3 === 0) {
       save.shards += STREAK_BONUS; save.totalShards += STREAK_BONUS; q.tickets = 1;
       setTimeout(() => toast(tf('streakBonus', { n: STREAK_BONUS }), 3600), 900);
@@ -1501,7 +1509,7 @@ function questsDone() { return QUESTS.filter(d => save.quests.claimed.includes(d
 function questBtnHTML() {
   questRoll();
   const q = save.quests;
-  return `<button class="btn questbtn" data-a="quests">📋 ${tf('questBtn', { d: questsDone() })} · 🔥${q.streak}</button>`;
+  return `<button class="btn questbtn" data-a="quests">📋 ${tf('questBtn', { d: questsDone() })} · 🔥${q.streak}${holidayOn() ? ` · 🎄${holidayCount()}/5` : ''}</button>`;
 }
 /** streak days inside the current 3-day cycle (0..3) */
 function streakCycle(): number {
@@ -1525,11 +1533,72 @@ function showQuests(back: () => void) {
     <div class="streakbox" id="streakBox"><div class="sthead"><b>${t('streakTitle')}</b><span class="pips">${pips}</span><span class="note">${tf('streakDays', { n: q.streak })}</span></div>
       <div class="note">${tf('streakDesc', { n: STREAK_BONUS })}</div>
       <div class="note">${tf('ticketLine', { n: q.tickets })}</div></div>
+    ${holidayBoxHTML()}
     <div class="btnrow"><button class="btn gold" data-a="qrank">🏆 ${t('todayRanking')}</button><button class="btn" data-a="back">${t('back')}</button></div>`, (sh) => {
     sh.querySelector<HTMLElement>('[data-a=qrank]')!.onclick = () => { click(); showLeaderboard(() => showQuests(back), 'daily'); };
     sh.querySelector<HTMLElement>('[data-a=back]')!.onclick = () => { click(); back(); };
   });
   tickGoalBadge();
+}
+
+// ------------------------------------------------------------------ v1.6 holiday event (Dec 20 - Jan 5, UTC)
+/** every year, UTC: 12-20 .. 12-31 and 01-01 .. 01-05 */
+function holidayInSeason(now = Date.now()): boolean {
+  const md = new Date(now).toISOString().slice(5, 10);
+  return (md >= '12-20' && md <= '12-31') || (md >= '01-01' && md <= '01-05');
+}
+/** ?holiday=1 forces the event on, ?holiday=0 off (QA); otherwise the UTC calendar decides */
+function holidayOn(now = Date.now()): boolean {
+  const o = qs.get('holiday');
+  if (o === '1') return true;
+  if (o === '0') return false;
+  return holidayInSeason(now);
+}
+/** the event year a day belongs to (Dec 20 2026 .. Jan 5 2027 -> 2026) */
+function holidaySeason(day: string): number { const y = Number(day.slice(0, 4)); return day.slice(5) <= '01-05' ? y - 1 : y; }
+/** holiday days of the current event only (days from an earlier year's event no longer count) */
+function holidayDays(): string[] {
+  const cur = holidaySeason(utcDay());
+  return save.holiday.days.filter(d => holidaySeason(d) === cur);
+}
+function holidayCount() { return Math.min(5, holidayDays().length); }
+/** the visual skin: during the event (or once the frame is won) and only while the setting is on */
+function applyHolidaySkin() {
+  if (!R) return;
+  const on = save.settings.holidaySkin !== false;
+  const winter = on && holidayOn();
+  const frame = on && save.holiday.claimed;
+  if (R.winter !== winter || R.holidayFrame !== frame) { R.winter = winter; R.holidayFrame = frame; R.bg = null; }
+}
+/**
+ * Credits today (UTC) once while the event runs; the 5th day pays +100 shards and unlocks the frame,
+ * once ever (claimed). Independent of the skin setting.
+ */
+function holidayCredit(): boolean {
+  if (!holidayOn()) return false;
+  const today = utcDay();
+  const h = save.holiday;
+  if (h.days.includes(today)) return false;
+  const cur = holidaySeason(today);
+  h.days = [...h.days.filter(d => holidaySeason(d) === cur), today].sort();
+  const n = holidayCount();
+  if (n >= 5 && !h.claimed) {
+    h.claimed = true;
+    save.shards += 100; save.totalShards += 100;
+    setTimeout(() => toast(`🎄 ${t('holidayDone')}`, 3800), 1200);
+    AUDIO.play('card');
+    applyHolidaySkin();
+  } else setTimeout(() => toast(tf('holidayDay', { n })), 1200);
+  writeSave();
+  return true;
+}
+function holidayBoxHTML(): string {
+  if (!holidayOn()) return '';
+  const n = holidayCount();
+  const dots = [0, 1, 2, 3, 4].map(i => `<span class="hd${i < n ? ' on' : ''}"></span>`).join('');
+  return `<div class="holidaybox" id="holidayBox"><div class="sthead"><b>🎄 ${t('holidayTitle')}</b><span class="hdots">${dots}</span><span class="note">${tf('holidayDays', { n })}</span></div>
+    <div class="note">${t('holidayDesc')}</div>
+    <div class="note">${save.holiday.claimed ? t('holidayClaimed') : t('holidayReward')}</div></div>`;
 }
 
 // ------------------------------------------------------------------ test hooks (?test=1 only)
@@ -1553,6 +1622,8 @@ function exposeTestHooks() {
     showGameOver, keyHintsOn, clickPlaceOn, world: { W: WORLD_W, H: WORLD_H },
     questRoll, questBump, checkQuests, utcDay, showQuests: () => showQuests(() => closeModal()), showRunBadge, maybeShowCoach,
     get coachOpen() { return coachOpen; },
+    get holiday() { return { on: holidayOn(), days: holidayDays(), allDays: [...save.holiday.days], claimed: save.holiday.claimed, skin: R.winter, frame: R.holidayFrame, snow: R.snowCount }; },
+    holidayInSeason, holidayCredit, applyHolidaySkin,
   };
 }
 

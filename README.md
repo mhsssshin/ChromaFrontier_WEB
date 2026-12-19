@@ -5,7 +5,7 @@ A web merge-defense game built for **CrazyGames**: summon primary-color elementa
 It is a web reimagining of the original *Chroma Frontier* (R/B/Y element identity, 2nd-color fusion, white/black ultimates). It uses that project's own art and the OFL-licensed Jua font.
 
 - Plain TypeScript + Canvas 2D, bundled with Vite. No game framework.
-- **Build: 10 files, ~687 KB** (zip ~549 KB). Initial download is far below the 20 MB mobile limit.
+- **Build: 10 files, ~694 KB** (zip ~552 KB). Initial download is far below the 20 MB mobile limit.
 - CrazyGames **HTML5 SDK v3**: loading/gameplay events, happytime, midgame + rewarded ads, Data-module saves, `muteAudio` setting, locale.
 - Desktop + mobile, landscape + portrait, mouse/touch/keyboard, inside an iframe.
 
@@ -14,6 +14,13 @@ It is a web reimagining of the original *Chroma Frontier* (R/B/Y element identit
 | ![](docs/screens/desktop_gameplay_crests.jpg) | ![](docs/screens/desktop_skill_pick.jpg) | ![](docs/screens/mobile_portrait_390x844.jpg) |
 | **Maps + Daily Challenge** | **Chroma Shifter boss** | **Game over: cause, missions, unlocks** |
 | ![](docs/screens/desktop_maps_daily.jpg) | ![](docs/screens/desktop_boss_shifter.jpg) | ![](docs/screens/mobile_game_over.jpg) |
+
+## v1.6.0 (holiday event: winter skin + 5-day holiday streak)
+
+- **When**: every year from Dec 20 to Jan 5 (UTC), automatically (`holidayOn()` in `src/main.ts`). QA overrides: `?holiday=1` forces it on, `?holiday=0` off. Rewards and the streak run whenever the event does; the look follows the **Holiday skin** setting (on by default, in the settings part of the pause sheet while the event runs or once the frame is won).
+- **Winter skin**: a winter night sky (deep navy → ice blue) in `buildBg()`, a frost rim on the board slab and frosted tile tops/corners, a screen-fixed snow layer (40–60 flakes by width, 30 on phones; dots plus small six-pointed crystals, one pass at the end of `draw()` from a reused `Float32Array`), and thin accents — a snow pile behind each tower and the core, a twinkle, a frost ring outside the core's HP ring. Tower colours, enemies, tier stars, damage numbers and WEAK labels are drawn exactly as before. Turning the skin off rebuilds the normal background at once (`R.bg = null`) and removes the snow and accents.
+- **Holiday streak (5 days)**: each UTC day of the event counts once when the player finishes all 3 daily quests or plays any run that reached wave 1. The 5th day pays +100💎 and unlocks the **Holiday frame** (a candy-cane board frame and a berry wreath round the core), once ever (`save.holiday.claimed`); the reward does not depend on the skin setting. The quest button shows `🎄 N/5` and the quest sheet a 5-dot holiday box only during the event; after Jan 5 nothing more is credited and the UI hides itself. Days from an earlier year's event do not count.
+- **Save**: still v4; adds `settings.holidaySkin` (boolean, default on) and `holiday: { days, claimed }` (dates checked and de-duplicated, `claimed` only when `true`). v1–v4 saves load with nothing lost.
 
 ## v1.5.0 (first 15 seconds on desktop, wave-5 hook, daily quests + streak)
 
@@ -102,7 +109,7 @@ It is a web reimagining of the original *Chroma Frontier* (R/B/Y element identit
 ```bash
 npm install
 npm run dev          # http://localhost:5173  (real SDK runs in "local" mode on localhost)
-npm run build        # typecheck -> dist/ -> release/chroma-frontier-web-v1.5.0.zip
+npm run build        # typecheck -> dist/ -> release/chroma-frontier-web-v1.6.0.zip
 npm test             # headless Playwright QA against dist/ (needs `npx playwright install chromium`)
 npm run balance      # bots play the real simulation (casual + reasonable), prints the wave distribution per meta level/map
 ```
@@ -180,7 +187,7 @@ Technical (verified, see `tests/QA_CHECKLIST.md`):
 - [x] Pause on tab hide / blur, plus an iOS `AudioContext.resume()` on `touchend`.
 
 What **you** need to do in the [Developer Portal](https://developer.crazygames.com/):
-1. Create the game → upload `release/chroma-frontier-web-v1.5.0.zip` as **HTML5** (index.html at the zip root) or the single-file build `release/chroma-frontier-single.html` (built with `python3 scripts/bundle_single.py dist`).
+1. Create the game → upload `release/chroma-frontier-web-v1.6.0.zip` as **HTML5** (index.html at the zip root) or the single-file build `release/chroma-frontier-single.html` (built with `python3 scripts/bundle_single.py dist`).
 2. Settings: orientation **both**, mobile **yes**; **Progress save: "Yes, using the Data module"**.
 3. Paste the description/controls/tags from `store_assets/listing.md`; upload the 3 covers (1920×1080, 800×1200, 800×800) and the 2 preview videos (`preview_landscape_1920x1080.mp4`, `preview_portrait_1080x1620.mp4`).
 4. Record 2 preview videos (15–20 s, no sound, no cursor): landscape 1080p 16:9 and portrait 1080p 2:3. Tip: play at 1.5x, show a merge → fusion → boss kill → skill pick.

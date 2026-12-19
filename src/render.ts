@@ -35,6 +35,14 @@ export class Renderer {
   t = 0;
   bg: HTMLCanvasElement | null = null;
   bgMap = '';
+  /** v1.6 holiday skin: winter palette, snow layer and frost accents (set by main.ts; reset bg on change) */
+  winter = false;
+  /** v1.6 holiday reward: the candy-cane board frame + wreath around the core */
+  holidayFrame = false;
+  /** snow pool: x, y (px), speed (px/s), size (px), phase; reused every frame (no per-frame allocation) */
+  private snow = new Float32Array(0);
+  /** flakes drawn in the last frame (tests / diagnostics) */
+  snowCount = 0;
   /** center-screen announcements (wave start, BOSS DOWN...): shown one at a time, never overlapping */
   banners: Banner[] = [];
   /** set when any cached canvas may have lost its pixels (GPU context loss, tab hidden, resize) */
@@ -308,7 +316,9 @@ export class Renderer {
     const g = c.getContext('2d')!;
     g.scale(this.dpr, this.dpr);
     const grd = g.createLinearGradient(0, 0, 0, this.H);
-    grd.addColorStop(0, '#1b1838'); grd.addColorStop(1, '#2a1f4a');
+    // v1.6 holiday: a winter night sky (deep navy -> ice blue) instead of the violet dusk
+    if (this.winter) { grd.addColorStop(0, '#0a1432'); grd.addColorStop(0.6, '#173a66'); grd.addColorStop(1, '#2f6596'); }
+    else { grd.addColorStop(0, '#1b1838'); grd.addColorStop(1, '#2a1f4a'); }
     g.fillStyle = grd; g.fillRect(0, 0, this.W, this.H);
     // soft paint blobs
     const cols = ['#ff4b4b', '#3c8cff', '#ffd23c', '#36d36a', '#a65cff', '#ff9630'];
@@ -317,7 +327,8 @@ export class Renderer {
     for (let i = 0; i < 26; i++) {
       const x = rnd() * this.W, y = rnd() * this.H, r = 30 + rnd() * 140;
       const rg = g.createRadialGradient(x, y, 0, x, y, r);
-      rg.addColorStop(0, cols[i % cols.length] + '22'); rg.addColorStop(1, cols[i % cols.length] + '00');
+      const bc = this.winter ? (i % 3 ? '#bfe8ff' : cols[i % cols.length]) : cols[i % cols.length];
+      rg.addColorStop(0, bc + (this.winter ? '16' : '22')); rg.addColorStop(1, bc + '00');
       g.fillStyle = rg; g.fillRect(x - r, y - r, r * 2, r * 2);
     }
     const cs = this.cs;
@@ -325,8 +336,20 @@ export class Renderer {
     g.save();
     g.shadowColor = '#0008'; g.shadowBlur = cs * 0.4; g.shadowOffsetY = cs * 0.12;
     rr(g, this.wx(0.05), this.wy(0.05), cs * (WORLD_W - 0.1), cs * (WORLD_H - 0.1), cs * 0.4);
-    g.fillStyle = '#2b2d4a'; g.fill();
+    g.fillStyle = this.winter ? '#29304e' : '#2b2d4a'; g.fill();
     g.restore();
+    if (this.winter) {
+      // frost rim on the slab
+      rr(g, this.wx(0.05), this.wy(0.05), cs * (WORLD_W - 0.1), cs * (WORLD_H - 0.1), cs * 0.4);
+      g.lineWidth = Math.max(1.5, cs * 0.05); g.strokeStyle = '#dff4ff55'; g.stroke();
+    }
+    if (this.holidayFrame) {
+      // reward: candy-cane frame around the board (red / white dashes + a thin gold line)
+      rr(g, this.wx(0.02), this.wy(0.02), cs * (WORLD_W - 0.04), cs * (WORLD_H - 0.04), cs * 0.42);
+      g.lineWidth = Math.max(3, cs * 0.09); g.strokeStyle = '#f4f8ff'; g.stroke();
+      g.setLineDash([cs * 0.28, cs * 0.28]); g.strokeStyle = '#e8344a'; g.stroke(); g.setLineDash([]);
+      g.lineWidth = Math.max(1, cs * 0.02); g.strokeStyle = '#ffd84a'; g.stroke();
+    }
     // path lanes
     g.lineCap = 'round'; g.lineJoin = 'round';
     for (const [lw, col] of [[0.92, '#1d1e33'], [0.78, '#4b4f72'], [0.5, '#575c84']] as [number, string][]) {
@@ -351,9 +374,14 @@ export class Renderer {
         const dx = this.wx(x + 0.3), dy = this.wy(y - 0.3), ds = cs * 0.1;
         g.beginPath(); g.moveTo(dx, dy - ds); g.lineTo(dx + ds * 0.75, dy); g.lineTo(dx, dy + ds); g.lineTo(dx - ds * 0.75, dy); g.closePath();
         g.fillStyle = '#fff6cf'; g.fill();
-      } else { g.fillStyle = c0 ? '#3d4166' : '#434870'; g.fill(); }
+      } else { g.fillStyle = this.winter ? (c0 ? '#3c486c' : '#445178') : (c0 ? '#3d4166' : '#434870'); g.fill(); }
       rr(g, this.wx(x - 0.46), this.wy(y - 0.46), cs * 0.92, cs * 0.22, cs * 0.16);
-      g.fillStyle = '#ffffff10'; g.fill();
+      g.fillStyle = this.winter ? '#e6f6ff1f' : '#ffffff10'; g.fill();
+      if (this.winter && !game.boost[i]) {
+        // a frosted corner (thin, stays out of the tower's way)
+        g.beginPath(); g.moveTo(this.wx(x - 0.4), this.wy(y + 0.26)); g.quadraticCurveTo(this.wx(x - 0.4), this.wy(y + 0.4), this.wx(x - 0.26), this.wy(y + 0.4));
+        g.lineWidth = Math.max(1, cs * 0.03); g.strokeStyle = '#e6f6ff40'; g.stroke();
+      }
     }
     this.bg = c;
   }
@@ -635,6 +663,44 @@ export class Renderer {
       g.globalAlpha = this.flashA; g.fillStyle = this.flashCol; g.fillRect(0, 0, this.W, this.H); g.globalAlpha = 1;
       this.flashA = Math.max(0, this.flashA - dt * 2.5);
     }
+    this.drawSnow(dt);
+  }
+
+  /**
+   * v1.6 holiday snow: a screen-fixed layer separate from `parts`, one pass at the end of draw().
+   * 40-60 flakes by screen width (30 on phones), kept in one Float32Array that is only rebuilt on resize.
+   */
+  private drawSnow(dt: number) {
+    if (!this.winter) { this.snowCount = 0; return; }
+    const W = this.W, H = this.H;
+    const n = W < 700 || Math.min(W, H) < 500 ? 30 : Math.max(40, Math.min(60, Math.round(W / 24)));
+    const S = 5;
+    if (this.snow.length !== n * S) {
+      this.snow = new Float32Array(n * S);
+      for (let i = 0; i < n; i++) {
+        const o = i * S;
+        this.snow[o] = Math.random() * W; this.snow[o + 1] = Math.random() * H;
+        this.snow[o + 2] = 14 + Math.random() * 26; this.snow[o + 3] = 1.2 + Math.random() * 2.3; this.snow[o + 4] = Math.random() * 6.28;
+      }
+    }
+    const g = this.g, sn = this.snow;
+    g.fillStyle = '#ffffff'; g.strokeStyle = '#ffffff'; g.lineWidth = 1;
+    for (let i = 0; i < n; i++) {
+      const o = i * S;
+      sn[o + 1] += sn[o + 2] * dt;
+      sn[o + 4] += dt * 0.9;
+      if (sn[o + 1] > H + 6) { sn[o + 1] = -6; sn[o] = Math.random() * W; }
+      const x = sn[o] + Math.sin(sn[o + 4]) * 8, y = sn[o + 1], r = sn[o + 3];
+      g.globalAlpha = 0.35 + 0.1 * (r - 1.2);
+      if (i % 5 === 0) {
+        // a small six-pointed crystal
+        g.beginPath();
+        for (let k = 0; k < 3; k++) { const a = sn[o + 4] * 0.3 + k * Math.PI / 3, dx = Math.cos(a) * r * 1.6, dy = Math.sin(a) * r * 1.6; g.moveTo(x - dx, y - dy); g.lineTo(x + dx, y + dy); }
+        g.stroke();
+      } else g.fillRect(x - r / 2, y - r / 2, r, r);
+    }
+    g.globalAlpha = 1;
+    this.snowCount = n;
   }
 
   /** outlined label kept fully inside the board horizontally (shrinks if it would not fit) */
@@ -703,6 +769,7 @@ export class Renderer {
     if (isSupport(col)) {
       const bob = Math.sin(this.t * 3 + id) * size * 0.02;
       if (hasted) { g.beginPath(); g.arc(x, y + size * 0.3, size * 0.32, 0, 7); g.strokeStyle = '#fffbe088'; g.lineWidth = 2; g.stroke(); }
+      if (this.winter) this.snowPile(x, y + size * 0.27, size * 0.24, size * 0.05);
       drawSupport(g, col, tier, x, y + bob, size * (1 - kick * 0.05), this.t + id * 0.37);
       if (flash > 0) {
         g.globalAlpha = flash * 0.6; g.fillStyle = '#ffffff';
@@ -735,7 +802,9 @@ export class Renderer {
       g.beginPath(); g.arc(x, y + size * 0.3, size * 0.32, 0, 7);
       g.strokeStyle = '#fffbe088'; g.lineWidth = 2; g.stroke();
     }
+    if (this.winter) this.snowPile(x, y + size * 0.27, w * 0.3, size * 0.06);
     g.drawImage(IMG.units, idx * UNIT_W, 0, UNIT_W, UNIT_H, x - w / 2, y - h * 0.62 + bob, w, h);
+    if (this.winter) this.sparkle(x + w * 0.36, y - h * 0.42 + bob, size * 0.055, this.t * 2.2 + id);
     if (flash > 0) {
       g.globalCompositeOperation = 'lighter';
       g.globalAlpha = flash * 0.8;
@@ -747,6 +816,25 @@ export class Renderer {
       const ps = size * 0.15, total = tier * ps * 1.15;
       for (let i = 0; i < tier; i++) star(g, x - total / 2 + ps * 0.575 + i * ps * 1.15, y + size * 0.37, ps * 0.6, tier >= 5 ? '#ff7ad9' : '#ffd84a');
     }
+  }
+
+  /** v1.6 holiday: a soft snow pile at a unit's feet (drawn behind the sprite and the tier stars) */
+  private snowPile(x: number, y: number, rx: number, ry: number) {
+    const g = this.g;
+    g.globalAlpha = 0.6; g.fillStyle = '#eef8ff';
+    g.beginPath(); g.ellipse(x, y, rx, ry, 0, 0, 7); g.fill();
+    g.globalAlpha = 0.5; g.beginPath(); g.ellipse(x - rx * 0.45, y - ry * 0.5, rx * 0.4, ry * 0.8, 0, 0, 7); g.fill();
+    g.globalAlpha = 1;
+  }
+  /** v1.6 holiday: a tiny 4-point twinkle that fades in and out */
+  private sparkle(x: number, y: number, r: number, ph: number) {
+    const k = Math.max(0, Math.sin(ph));
+    if (k < 0.05) return;
+    const g = this.g;
+    g.globalAlpha = 0.8 * k; g.fillStyle = '#ffffff';
+    g.beginPath(); g.moveTo(x, y - r); g.lineTo(x + r * 0.25, y); g.lineTo(x, y + r); g.lineTo(x - r * 0.25, y); g.closePath(); g.fill();
+    g.beginPath(); g.moveTo(x - r, y); g.lineTo(x, y + r * 0.25); g.lineTo(x + r, y); g.lineTo(x, y - r * 0.25); g.closePath(); g.fill();
+    g.globalAlpha = 1;
   }
 
   /** v1.3 locked outer tiles: dimmed slab + padlock + gold price; unlocked ones get a small prism mark */
@@ -988,7 +1076,23 @@ export class Renderer {
       g.strokeStyle = `rgba(200,250,255,${a})`; g.lineWidth = 2; g.stroke();
       g.restore();
     }
+    if (this.winter) this.snowPile(x, y + cs * 0.22, cs * 0.34, cs * 0.07);
     g.drawImage(IMG.units, idx * UNIT_W, 0, UNIT_W, UNIT_H, x - w / 2, y - h * 0.7 + Math.sin(this.t * 2) * 3, w, h);
+    if (this.winter) {
+      // thin frost ring outside the HP ring (never on top of it)
+      g.save(); g.globalAlpha = 0.5; g.setLineDash([cs * 0.08, cs * 0.06]);
+      g.beginPath(); g.arc(x, y - cs * 0.1, cs * 0.7, 0, 7); g.strokeStyle = '#dff4ff'; g.lineWidth = 1.5; g.stroke();
+      g.restore();
+      this.sparkle(x - cs * 0.42, y - cs * 0.62, cs * 0.07, this.t * 1.7);
+    }
+    if (this.holidayFrame) {
+      // reward: a small wreath of berries + holly dots around the core
+      for (let i = 0; i < 14; i++) {
+        const a = i / 14 * Math.PI * 2 + this.t * 0.15;
+        g.beginPath(); g.arc(x + Math.cos(a) * cs * 0.8, y - cs * 0.1 + Math.sin(a) * cs * 0.8, cs * (i % 2 ? 0.045 : 0.06), 0, 7);
+        g.fillStyle = i % 2 ? '#e8344a' : '#2fb36a'; g.fill();
+      }
+    }
     // hp ring
     g.lineWidth = 5; g.lineCap = 'round';
     g.beginPath(); g.arc(x, y - cs * 0.1, cs * 0.58, Math.PI * 0.75, Math.PI * 2.25); g.strokeStyle = '#0007'; g.stroke();

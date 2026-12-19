@@ -21,7 +21,7 @@ export interface SaveData {
   v: 4;
   shards: number;
   upg: Record<string, number>;
-  settings: { music: boolean; sfx: boolean; lang: '' | 'en' | 'ko'; autoWave: boolean };
+  settings: { music: boolean; sfx: boolean; lang: '' | 'en' | 'ko'; autoWave: boolean; holidaySkin: boolean };
   tutorialDone: boolean;
   best: number;
   runs: number;
@@ -36,7 +36,10 @@ export interface SaveData {
   blueprints: Record<string, Blueprint>;
   // v4 (game v1.5): desktop click coach seen + daily quests / streak
   quests: QuestState;
+  // v4, optional since game v1.6: holiday event days (UTC) + the one-time 5-day reward
+  holiday: HolidayState;
 }
+export interface HolidayState { days: string[]; claimed: boolean }
 export function defaultQuests(): QuestState {
   return { day: '', prog: { daily: 0, fuse: 0, wave: 0 }, claimed: [], streak: 0, lastFull: '', tickets: 1 };
 }
@@ -48,10 +51,11 @@ function defaultBlueprints(): Record<string, Blueprint> {
 
 export function defaultSave(): SaveData {
   return {
-    v: 4, shards: 0, upg: {}, settings: { music: true, sfx: true, lang: '', autoWave: true }, tutorialDone: false, best: 0, runs: 0, totalShards: 0,
+    v: 4, shards: 0, upg: {}, settings: { music: true, sfx: true, lang: '', autoWave: true, holidaySkin: true }, tutorialDone: false, best: 0, runs: 0, totalShards: 0,
     maps: {}, lastMap: 'ring', missions: [], daily: { date: '', best: 0, claimed: false, streak: 0, last: '' }, hints: {},
     blueprints: defaultBlueprints(),
     quests: defaultQuests(),
+    holiday: { days: [], claimed: false },
   };
 }
 
@@ -78,6 +82,13 @@ export function migrate(d: Record<string, unknown> | null): SaveData {
     quests: defaultQuests(),
   };
   if (typeof out.settings.autoWave !== 'boolean') out.settings.autoWave = true;
+  if (typeof out.settings.holidaySkin !== 'boolean') out.settings.holidaySkin = true;
+  // v1.6 (still save v4): holiday days are YYYY-MM-DD, unique, sorted; claimed must be a real boolean
+  const hd = d.holiday as Partial<HolidayState> | undefined;
+  if (hd && typeof hd === 'object') {
+    const days = Array.isArray(hd.days) ? hd.days.filter((x): x is string => typeof x === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(x)) : [];
+    out.holiday = { days: [...new Set(days)].sort(), claimed: hd.claimed === true };
+  }
   // v2 -> v3: everything above is kept as is; blueprints start at Lv.1 with no cards
   const bp = d.blueprints as Record<string, Partial<Blueprint>> | undefined;
   if (bp && typeof bp === 'object') {
