@@ -77,6 +77,7 @@ async function boot() {
   await loadAssets(p => { fill.style.width = `${10 + p * 85}%`; });
   try { await (document as unknown as { fonts: { load(f: string): Promise<unknown> } }).fonts.load('20px Jua'); } catch { /* */ }
   loadSave();
+  questRoll();
   const lang: Lang = (save.settings.lang || (SDK.locale.toLowerCase().startsWith('ko') ? 'ko' : 'en')) as Lang;
   setLang(lang);
   AUDIO.sfxOn = save.settings.sfx; AUDIO.musicOn = save.settings.music;
@@ -140,6 +141,10 @@ function newRun(first = false, run: { map?: string; daily?: boolean } = { map: S
   S.tut = save.tutorialDone ? 0 : 1;
   // tutorial: the first two summons are Yellow then Red, so the first color fusion is seconds away
   if (S.tut) game.forced = ['Y', 'R'];
+  // v1.5 first 15 s: the first market slot is a Yellow★1 too, so buying it (one click / key 1) is an
+  // instant Orange fusion with a starting Red — whichever way they go, the first fusion is seconds away
+  if (S.tut) game.market[0] = { col: 'Y', tier: 1, rare: false };
+  questRoll();
   document.querySelector('.pill.wave')?.classList.toggle('daily', S.daily);
   if (run.daily) setTimeout(() => toast(`${t('daily')}: ${dailyInfo(dateKey()).mods.map(m => modName(m, dailyInfo(dateKey()).tide)).join(' · ')}`), 400);
   closeIntro();
@@ -231,6 +236,7 @@ function layout() {
     if (auto.parentElement !== hud) hud.insertBefore(auto, hud.querySelector('.spacer'));
   }
   R.resize(W, H, { x: bx, y: by, cs });
+  placeCoach();
 }
 
 // ------------------------------------------------------------------ static UI
@@ -422,8 +428,10 @@ function renderMarket() {
   el.innerHTML = html;
 }
 function buyMarket(i: number) {
+  const col = game.market[i]?.col || null;
   const idx = game.buyMarketSlot(i);
   if (idx < 0) { AUDIO.play('invalid'); if (game.randomEmpty() < 0) toast(t('noSpace')); return; }
+  tutAfterPlace(idx, col);
   updateHUD();
 }
 function rerollMarket(mode: 'free' | 'gold' | 'ad') {
@@ -496,8 +504,7 @@ function doSummon() {
   const idx = game.summon();
   if (idx < 0) { AUDIO.play('invalid'); return; }
   AUDIO.play('summon');
-  if (S.tut === 2) S.tut = 3;
-  else if (S.tut === 3) { S.tut = 4; const [x, y] = cellCenter(idx); R.text(x, y - 0.8, t('mixHint'), '#ffe14d', 0.6, 2.2); }
+  tutAfterPlace(idx, null);
   updateHUD();
 }
 /** tutorial step 4: the Yellow★1 and Red★1 we handed out */
@@ -506,18 +513,31 @@ function tutFusionPair(): [number, number] | null {
   game.grid.forEach((u, i) => { if (u && u.tier === 1 && u.col === 'Y' && y < 0) y = i; if (u && u.tier === 1 && u.col === 'R' && r < 0) r = i; });
   return y >= 0 && r >= 0 ? [y, r] : null;
 }
+/**
+ * tutorial after a summon or a market buy: a Yellow★1 next to a Red★1 is the fusion step (4).
+ * A bought tower of a guided color stands in for that guided summon.
+ */
+function tutAfterPlace(idx: number, bought: Col | null) {
+  if (!S.tut) return;
+  if (bought) { const k = game.forced.indexOf(bought); if (k >= 0) game.forced.splice(k, 1); }
+  if (tutFusionPair()) {
+    if (S.tut !== 4) { S.tut = 4; const [x, y] = cellCenter(idx); R.text(x, y - 0.8, t('mixHint'), '#ffe14d', 0.6, 2.2); }
+  } else if (S.tut === 2) S.tut = 3;
+}
 function endTutorial() {
   S.tut = 0; vs.finger = null; vs.fingerPt = null;
+  if (game) game.forced = [];
   if (!save.tutorialDone) { save.tutorialDone = true; writeSave(); }
 }
 
 // ------------------------------------------------------------------ input (drag & drop merge)
 let down: { x: number; y: number; idx: number; id: number; moved: boolean } | null = null;
 /** tutorial follow-ups after a drop / click-merge */
-function afterDrop(res: string, over: number) {
+function afterDrop(res: string, over: number, fused = false) {
   if (res === 'merge') {
-    if (S.tut === 1) { S.tut = 2; vs.finger = null; R.text(3.5, 2.2, t('merged'), '#ffe14d', 0.7, 1.2); }
-    else if (S.tut === 4 && game.grid[over] && game.grid[over]!.col === 'O') { endTutorial(); const [x, y] = cellCenter(over); R.text(x, y - 0.9, t('t_O'), '#ffb347', 0.45, 2.4); }
+    // v1.5: the first color fusion ends the tutorial whichever step it came from (bought Yellow, early summon…)
+    if (S.tut && fused) { const c = game.grid[over]?.col || 'O'; endTutorial(); const [x, y] = cellCenter(over); R.text(x, y - 0.9, t('t_' + c), '#ffb347', 0.45, 2.4); }
+    else if (S.tut === 1) { S.tut = 2; vs.finger = null; R.text(3.5, 2.2, t('merged'), '#ffe14d', 0.7, 1.2); }
   } else if (res !== 'none') AUDIO.play('click');
   updateHUD();
 }
@@ -532,9 +552,10 @@ function clickPlace(idx: number): boolean {
   if (game.locked[idx] || game.blocked[idx]) return false;
   const b = game.grid[idx];
   if (b && !game.previewMerge(from, idx)) return false; // a non-matching tower: select it instead of swapping
+  const f0 = game.stats.fusions;
   const res = game.drop(from, idx);
   vs.selected = -1; hideTip();
-  afterDrop(res, idx);
+  afterDrop(res, idx, game.stats.fusions > f0);
   return res !== 'none';
 }
 function cancelSelection() { vs.selected = -1; vs.drag = null; down = null; hideTip(); }
@@ -542,6 +563,7 @@ function bindInput() {
   const cv = $<HTMLCanvasElement>('cv');
   cv.addEventListener('pointerdown', (e) => {
     AUDIO.unlock();
+    hideCoach();
     if (S.mode !== 'play' || S.adActive) return;
     const idx = R.pick(e.offsetX, e.offsetY);
     hideTip();
@@ -579,7 +601,9 @@ function bindInput() {
       return;
     }
     if (over < 0 || over === d.idx || S.mode !== 'play') return;
-    afterDrop(game.drop(d.idx, over), over);
+    const f0 = game.stats.fusions;
+    const res = game.drop(d.idx, over);
+    afterDrop(res, over, game.stats.fusions > f0);
   };
   cv.addEventListener('pointerup', up);
   cv.addEventListener('pointercancel', () => { down = null; vs.drag = null; });
@@ -590,6 +614,7 @@ function bindInput() {
     if (tg && (tg.tagName === 'INPUT' || tg.tagName === 'TEXTAREA' || tg.isContentEditable)) return;
     if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
     AUDIO.unlock();
+    hideCoach();
     if (e.repeat && e.code !== 'KeyS' && e.code !== 'Digit4') return;
     if (introOpen && (e.code === 'Space' || e.code === 'Enter' || e.code === 'Escape')) { closeIntro(); return; }
     if (S.mode === 'play' && !S.adActive) {
@@ -758,10 +783,11 @@ function showPause() {
     ${goalBadgeHTML()}
     ${missionsHTML()}
     ${settingsHTML()}
-    <div class="btnrow"><button class="btn" data-a="upg"><i class="ic ic-up"></i>${t('upgrades')}</button><button class="btn" data-a="bp">📘 ${t('blueprints')}</button><button class="btn" data-a="maps"><i class="ic ic-map"></i>${t('maps')}</button><button class="btn" data-a="rank">🏆 ${t('lbTitle')}</button><button class="btn danger" data-a="restart"><i class="ic ic-reroll"></i>${t('restart')}</button></div>`,
+    <div class="btnrow"><button class="btn" data-a="upg"><i class="ic ic-up"></i>${t('upgrades')}</button><button class="btn" data-a="bp">📘 ${t('blueprints')}</button><button class="btn" data-a="maps"><i class="ic ic-map"></i>${t('maps')}</button><button class="btn" data-a="rank">🏆 ${t('lbTitle')}</button>${questBtnHTML()}<button class="btn danger" data-a="restart"><i class="ic ic-reroll"></i>${t('restart')}</button></div>`,
     (sh) => {
       bindSettings(sh, showPause);
       sh.querySelector<HTMLElement>('[data-a=rank]')!.onclick = () => { click(); showLeaderboard(showPause, curMode()); };
+      sh.querySelector<HTMLElement>('[data-a=quests]')!.onclick = () => { click(); showQuests(showPause); };
       sh.querySelector<HTMLElement>('[data-a=bp]')!.onclick = () => { click(); showBlueprints(showPause); };
       sh.querySelector<HTMLElement>('[data-a=maps]')!.onclick = () => { click(); showMaps(showPause, true); };
       sh.querySelector<HTMLElement>('[data-a=resume]')!.onclick = () => { click(); resumePlay(); };
@@ -885,6 +911,7 @@ function onGameOver() {
   vs.drag = null; down = null; hideTip();
   AUDIO.play('over');
   checkMissions();
+  dailyRunQuest();
   endRunAwardShards();
   recordRunBest();
   writeSave();
@@ -981,6 +1008,7 @@ function showGameOver() {
     <div class="btnrow"><button class="btn" data-a="upg"><i class="ic ic-up"></i>${t('upgrades')}</button>
     <button class="btn" data-a="bp">📘 ${t('blueprints')}</button>
     <button class="btn" data-a="maps"><i class="ic ic-map"></i>${t('maps')}</button>
+    ${questBtnHTML()}
     <button class="btn gold" data-a="again"><i class="ic ic-play"></i>${t('playAgain')}</button></div>`, (sh) => {
     bindLbBox(sh);
     const revad = sh.querySelector<HTMLElement>('[data-a=revad]');
@@ -1004,6 +1032,7 @@ function showGameOver() {
     const claim = sh.querySelector<HTMLElement>('[data-a=claim]');
     if (claim) claim.onclick = () => { click(); S.doubled = true; showGameOver(); };
     sh.querySelector<HTMLElement>('[data-a=bp]')!.onclick = () => { click(); showBlueprints(showGameOver); };
+    sh.querySelector<HTMLElement>('[data-a=quests]')!.onclick = () => { click(); showQuests(showGameOver); };
     sh.querySelector<HTMLElement>('[data-a=daily]')!.onclick = () => { click(); closeModal(); midgame(() => newRun(false, { daily: true })); };
     sh.querySelector<HTMLElement>('[data-a=upg]')!.onclick = () => { click(); showUpgrades(showGameOver); };
     sh.querySelector<HTMLElement>('[data-a=maps]')!.onclick = () => { click(); showMaps(showGameOver, false); };
@@ -1051,9 +1080,10 @@ let goalTimer = 0;
 function tickGoalBadge() {
   clearInterval(goalTimer);
   goalTimer = window.setInterval(() => {
-    const el = document.getElementById('dailyReset');
-    if (!el || $('modal').classList.contains('hidden')) { clearInterval(goalTimer); return; }
-    el.textContent = tf('dailyResets', { t: untilMidnight() });
+    const el = document.getElementById('dailyReset'), qr = document.getElementById('questReset');
+    if ((!el && !qr) || $('modal').classList.contains('hidden')) { clearInterval(goalTimer); return; }
+    if (el) el.textContent = tf('dailyResets', { t: untilMidnight() });
+    if (qr) qr.textContent = tf('questsReset', { t: untilUtcMidnight() });
   }, 1000);
 }
 
@@ -1179,7 +1209,7 @@ let introOpen = false;
 let introTimer = 0;
 let introPrepPaused = false;
 let afterIntro: (() => void) | null = null;
-function flushAfterIntro() { const cb = afterIntro; afterIntro = null; cb?.(); }
+function flushAfterIntro() { const cb = afterIntro; afterIntro = null; cb?.(); maybeShowCoach(); }
 /**
  * One sheet before the first wave of a session. First run: the 3-step goal card (3 s, tap to skip).
  * Returning player: today's Daily Challenge, one tap away from starting it. Both freeze the wave
@@ -1254,6 +1284,7 @@ function frame(now: number) {
   for (const ev of game.events) handleEvent(ev);
   game.events.length = 0;
   // tutorial guidance (the guided finger waits until the intro sheet is gone)
+  if (S.tut === 1 && running && tutFusionPair()) S.tut = 4; // v1.5: a bought / summoned Yellow skips to the fusion
   if (S.tut === 1 && running && !introOpen) {
     const m = game.hasMergeAvailable();
     vs.finger = m ? { a: m[0], b: m[1] } : null;
@@ -1309,6 +1340,7 @@ function handleEvent(ev: Ev) {
       if (ev.kind === 'fusion' && !save.hints.autofight) {
         save.hints.autofight = true; writeSave(); toast(t('autoFight'), 5000);
       }
+      if (ev.kind === 'fusion' || ev.kind === 'prism') questBump('fuse', 1, 'add');
       break;
     case 'core': if (ev.guarded) toast(t('coreGuard'), 3200); else AUDIO.play('core'); break;
     case 'bossspawn': {
@@ -1335,6 +1367,7 @@ function handleEvent(ev: Ev) {
       if (ev.boss) R.banner(t('bossWave'), '#ff7aa0', 0.9, 1.6); else R.banner(`${t('wave')} ${ev.n}`, '#ffffff', 0.8, 1.2);
       // one-time color-affinity lesson on the first crested wave
       if (game.waveAff && !save.hints.aff) { save.hints.aff = true; writeSave(); hintToast(game.waveAff); }
+      questBump('wave', ev.n, 'max');
       break;
     case 'bossphase': AUDIO.play(ev.kind === 'shift' ? 'prism' : 'boss'); break;
     case 'shieldbreak': AUDIO.play('boom'); break;
@@ -1342,12 +1375,161 @@ function handleEvent(ev: Ev) {
       AUDIO.play('coin'); R.text(3.5, 5.0, `+${ev.bonus}`, '#ffd84a', 0.6, 1.0);
       // v1.3.1: wave 3 cleared = the tutorial waves are over, tell them they are set up for the long run
       if (ev.n === 3) toast(t('readyToast'), 3200);
+      // v1.5 retention hook: wave 5 cleared = the first boss is down, show what the next stretch is worth
+      if (ev.n === 5) showRunBadge();
       if (game.pendingSkill) setTimeout(startSkillFlow, 900);
       if (game.prepPaused && !S.prepHinted) { S.prepHinted = true; toast(t('prep')); }
       break;
     case 'over': onGameOver(); break;
     case 'gold': AUDIO.play('coin'); break;
   }
+}
+
+// ------------------------------------------------------------------ v1.5 desktop click coach
+/**
+ * Desktop first 15 s: one 3 s card over the top of the board — "click a tower -> click an empty tile" —
+ * before the first wave, once per save (save.hints.clickCoach). The first wave waits at least 3.2 s
+ * for it; any click or key closes it. It sits inside the board, so it never meets the key hint bar.
+ */
+let coachOpen = false, coachTimer = 0;
+function maybeShowCoach() {
+  if (coachOpen || !game || save.hints.clickCoach || !clickPlaceOn() || introOpen) return;
+  if (S.mode !== 'play' || game.wave !== 0 || game.phase !== 'break') return;
+  save.hints.clickCoach = true; writeSave();
+  const el = $('coach');
+  el.innerHTML = `<b>🖱 ${t('coach1')}</b><span>${t('coach2')}</span>`;
+  el.classList.remove('hidden');
+  coachOpen = true;
+  placeCoach();
+  if (!game.prepPaused) game.phaseT = Math.max(game.phaseT, 3.2);
+  clearTimeout(coachTimer);
+  coachTimer = window.setTimeout(hideCoach, 3000);
+}
+function placeCoach() {
+  if (!coachOpen) return;
+  const el = $('coach'), bw = R.cs * WORLD_W;
+  Object.assign(el.style, { left: (R.bx + bw / 2) + 'px', top: (R.by + R.cs * 0.12) + 'px', maxWidth: Math.round(bw * 0.92) + 'px' });
+}
+function hideCoach() {
+  if (!coachOpen) return;
+  coachOpen = false; clearTimeout(coachTimer);
+  $('coach').classList.add('hidden');
+}
+
+// ------------------------------------------------------------------ v1.5 wave-5 badge
+/** one line after wave 5 is cleared: waves to the next boss + shards to the cheapest upgrade (goal badge logic) */
+function runBadgeText(): string {
+  let bw = game.wave + 1;
+  while (bw % 5) bw++;
+  const b = bw - game.wave;
+  const g = nextShardGoal();
+  return '🎯 ' + (!g ? tf('w5BadgeMax', { b }) : g.need <= 0 ? tf('w5BadgeReady', { b }) : tf('w5Badge', { b, n: `💎${g.need}` }));
+}
+function showRunBadge() {
+  if (!game) return;
+  document.getElementById('runBadge')?.remove();
+  const el = document.createElement('div');
+  el.className = 'toast runbadge'; el.id = 'runBadge';
+  el.textContent = runBadgeText();
+  $('toast').appendChild(el);
+  setTimeout(() => el.remove(), 6000);
+}
+
+// ------------------------------------------------------------------ v1.5 daily quests + 3-day streak
+/** core-loop quests only; a new set every UTC midnight */
+const QUESTS = [
+  { id: 'daily', n: 1, reward: 15 },
+  { id: 'fuse', n: 3, reward: 15 },
+  { id: 'wave', n: 5, reward: 20 },
+] as const;
+type QuestId = typeof QUESTS[number]['id'];
+const STREAK_BONUS = 50;
+function utcDay(offsetDays = 0) { return new Date(Date.now() + offsetDays * 864e5).toISOString().slice(0, 10); }
+function dayDiff(a: string, b: string) { return Math.round((Date.parse(b + 'T00:00:00Z') - Date.parse(a + 'T00:00:00Z')) / 864e5); }
+function untilUtcMidnight(): string {
+  const now = Date.now(), m = new Date(now); m.setUTCHours(24, 0, 0, 0);
+  const s = Math.max(0, Math.floor((m.getTime() - now) / 1000));
+  return `${Math.floor(s / 3600)}:${String(Math.floor(s / 60) % 60).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
+}
+/**
+ * New UTC day: fresh quests. The streak survives one missed day by spending the restore ticket
+ * (automatically, with a friendly toast); with no ticket, or after a longer gap, it quietly starts over.
+ */
+function questRoll(): boolean {
+  const q = save.quests, today = utcDay();
+  if (q.day === today) return false;
+  if (q.streak > 0 && q.lastFull) {
+    const gap = dayDiff(q.lastFull, today);
+    if (gap === 2 && q.tickets > 0) { q.tickets--; q.lastFull = utcDay(-1); setTimeout(() => toast(t('ticketUsed'), 3200), 900); }
+    else if (gap >= 2) q.streak = 0;
+  }
+  q.day = today; q.prog = { daily: 0, fuse: 0, wave: 0 }; q.claimed = [];
+  writeSave();
+  return true;
+}
+function questBump(id: QuestId, v: number, how: 'add' | 'max') {
+  questRoll();
+  const p = save.quests.prog, before = p[id];
+  p[id] = how === 'add' ? p[id] + v : Math.max(p[id], v);
+  if (p[id] !== before) { writeSave(); checkQuests(); }
+}
+/** a Daily Challenge run that got going counts once it ends (game over or leaving it) */
+function dailyRunQuest() { if (S.daily && game.wave >= 1) questBump('daily', 1, 'max'); }
+/** pays finished quests at once; all three done = a streak day (every 3rd day: bonus + ticket refill) */
+function checkQuests() {
+  const q = save.quests;
+  let changed = false;
+  for (const d of QUESTS) {
+    if (q.claimed.includes(d.id) || q.prog[d.id] < d.n) continue;
+    q.claimed.push(d.id);
+    save.shards += d.reward; save.totalShards += d.reward;
+    changed = true;
+    toast(`✓ ${t('questDone')} · ${t('q_' + d.id)} · +${d.reward}💎`);
+    AUDIO.play('card');
+  }
+  if (changed && QUESTS.every(d => q.claimed.includes(d.id)) && q.lastFull !== q.day) {
+    q.streak = q.lastFull && dayDiff(q.lastFull, q.day) === 1 ? q.streak + 1 : 1;
+    q.lastFull = q.day;
+    if (q.streak % 3 === 0) {
+      save.shards += STREAK_BONUS; save.totalShards += STREAK_BONUS; q.tickets = 1;
+      setTimeout(() => toast(tf('streakBonus', { n: STREAK_BONUS }), 3600), 900);
+    } else setTimeout(() => toast(`🔥 ${tf('streakDays', { n: q.streak })} · ${t('allDoneToday')}`, 3200), 900);
+  }
+  if (changed) writeSave();
+}
+function questsDone() { return QUESTS.filter(d => save.quests.claimed.includes(d.id)).length; }
+function questBtnHTML() {
+  questRoll();
+  const q = save.quests;
+  return `<button class="btn questbtn" data-a="quests">📋 ${tf('questBtn', { d: questsDone() })} · 🔥${q.streak}</button>`;
+}
+/** streak days inside the current 3-day cycle (0..3) */
+function streakCycle(): number {
+  const q = save.quests;
+  if (!q.streak) return 0;
+  const r = q.streak % 3;
+  return r ? r : q.lastFull === q.day ? 3 : 0;
+}
+function showQuests(back: () => void) {
+  questRoll();
+  const q = save.quests;
+  const rows = QUESTS.map(d => {
+    const v = Math.min(d.n, q.prog[d.id]), done = q.claimed.includes(d.id);
+    return `<div class="mission quest${done ? ' done' : ''}" data-q="${d.id}"><span class="mt">${done ? '✓ ' : ''}${t('q_' + d.id)} <span class="note">${v}/${d.n}</span></span><span class="mr"><i class="ic ic-gem"></i>${d.reward}</span><div class="bar"><i style="width:${Math.round(100 * v / d.n)}%"></i></div></div>`;
+  }).join('');
+  const cyc = streakCycle();
+  const pips = [0, 1, 2].map(i => `<span class="sp${i < cyc ? ' on' : ''}">🔥</span>`).join('');
+  openModal(`<h2>📋 ${t('questsTitle')}</h2>
+    <div class="note center" id="questReset">${tf('questsReset', { t: untilUtcMidnight() })}</div>
+    <div class="missions quests">${rows}</div>
+    <div class="streakbox" id="streakBox"><div class="sthead"><b>${t('streakTitle')}</b><span class="pips">${pips}</span><span class="note">${tf('streakDays', { n: q.streak })}</span></div>
+      <div class="note">${tf('streakDesc', { n: STREAK_BONUS })}</div>
+      <div class="note">${tf('ticketLine', { n: q.tickets })}</div></div>
+    <div class="btnrow"><button class="btn gold" data-a="qrank">🏆 ${t('todayRanking')}</button><button class="btn" data-a="back">${t('back')}</button></div>`, (sh) => {
+    sh.querySelector<HTMLElement>('[data-a=qrank]')!.onclick = () => { click(); showLeaderboard(() => showQuests(back), 'daily'); };
+    sh.querySelector<HTMLElement>('[data-a=back]')!.onclick = () => { click(); back(); };
+  });
+  tickGoalBadge();
 }
 
 // ------------------------------------------------------------------ test hooks (?test=1 only)
@@ -1369,12 +1551,14 @@ function exposeTestHooks() {
     openUnlock, showBlueprints: () => showBlueprints(() => closeModal()), grantBlueprints, metaLevels,
     get LB() { return LB; }, showLeaderboard: (m: LbMode | null = null) => showLeaderboard(() => closeModal(), m),
     showGameOver, keyHintsOn, clickPlaceOn, world: { W: WORLD_W, H: WORLD_H },
+    questRoll, questBump, checkQuests, utcDay, showQuests: () => showQuests(() => closeModal()), showRunBadge, maybeShowCoach,
+    get coachOpen() { return coachOpen; },
   };
 }
 
 // ------------------------------------------------------------------ maps, daily challenge, missions
 /** abandon the current run: keep its shards, missions and best wave */
-function leaveRun() { checkMissions(); endRunAwardShards(); recordRunBest(); writeSave(); }
+function leaveRun() { checkMissions(); dailyRunQuest(); endRunAwardShards(); recordRunBest(); writeSave(); }
 function isUnlocked(m: MapDef) {
   if (!m.unlock) return true;
   return (save.maps[m.unlock.map]?.best || 0) >= m.unlock.wave;

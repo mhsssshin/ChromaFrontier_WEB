@@ -5,7 +5,7 @@ A web merge-defense game built for **CrazyGames**: summon primary-color elementa
 It is a web reimagining of the original *Chroma Frontier* (R/B/Y element identity, 2nd-color fusion, white/black ultimates). It uses that project's own art and the OFL-licensed Jua font.
 
 - Plain TypeScript + Canvas 2D, bundled with Vite. No game framework.
-- **Build: 10 files, ~677 KB** (zip ~545 KB). Initial download is far below the 20 MB mobile limit.
+- **Build: 10 files, ~687 KB** (zip ~549 KB). Initial download is far below the 20 MB mobile limit.
 - CrazyGames **HTML5 SDK v3**: loading/gameplay events, happytime, midgame + rewarded ads, Data-module saves, `muteAudio` setting, locale.
 - Desktop + mobile, landscape + portrait, mouse/touch/keyboard, inside an iframe.
 
@@ -14,6 +14,14 @@ It is a web reimagining of the original *Chroma Frontier* (R/B/Y element identit
 | ![](docs/screens/desktop_gameplay_crests.jpg) | ![](docs/screens/desktop_skill_pick.jpg) | ![](docs/screens/mobile_portrait_390x844.jpg) |
 | **Maps + Daily Challenge** | **Chroma Shifter boss** | **Game over: cause, missions, unlocks** |
 | ![](docs/screens/desktop_maps_daily.jpg) | ![](docs/screens/desktop_boss_shifter.jpg) | ![](docs/screens/mobile_game_over.jpg) |
+
+## v1.5.0 (first 15 seconds on desktop, wave-5 hook, daily quests + streak)
+
+- **Desktop click coach**: on a mouse (`pointer: fine`) or a view ≥ 900 px wide, one 3 s card at the top of the board before wave 1 — *Click a tower → click an empty tile / Click a matching tower to merge* — once per save (`save.hints.clickCoach`). The first wave waits at least 3.2 s for it, any click or key closes it, and it sits inside the board, so it never meets the key bar. Phones never see it.
+- **First fusion within 10 s**: on the first run, market slot 1 is a Yellow★1, so buying it (one click, `1` or a tap) is an instant Orange fusion with a starting Red; a bought tower of a guided colour replaces that guided summon, and the first colour fusion from any tutorial step ends the tutorial with the existing *Your towers fight on their own now!* toast. Measured in e2e: 2.8 s by the market path, 6.1 s by the guided merge → summon → summon → fuse path at a human pace on a phone.
+- **Wave-5 badge**: right after wave 5 is cleared, a one-line toast — *Next boss in 5 waves · 💎N to the cheapest upgrade* (or *An upgrade is ready*) — using the game-over goal badge logic. Checked clear of the HUD at 390×844, 844×390 and 1280×720 in EN and KO.
+- **Daily quests** (new set at UTC midnight): play 1 Daily Challenge run (+15💎), fuse towers 3 times (+15💎), reach wave 5 (+20💎). Each pays once, the moment it is done. Finishing all three is a streak day; every 3rd day in a row pays +50💎 and refills the **restore ticket** (max 1), which covers one missed day automatically. With no ticket, or after a longer gap, the streak quietly starts again — no penalty toast. The 📋 *Quests* button sits in the pause menu and on the game-over sheet; its sheet shows the progress bars, the UTC countdown, the streak pips, the ticket and one *Today's ranking* button that opens the 🏆 ranking on the Daily tab (no login).
+- **Save v4**: adds `quests` (validated field by field); v1–v3 saves migrate with nothing lost.
 
 ## v1.4.0 (desktop controls, D1 goal badge, optional online ranking)
 
@@ -94,7 +102,7 @@ It is a web reimagining of the original *Chroma Frontier* (R/B/Y element identit
 ```bash
 npm install
 npm run dev          # http://localhost:5173  (real SDK runs in "local" mode on localhost)
-npm run build        # typecheck -> dist/ -> release/chroma-frontier-web-v1.4.0.zip
+npm run build        # typecheck -> dist/ -> release/chroma-frontier-web-v1.5.0.zip
 npm test             # headless Playwright QA against dist/ (needs `npx playwright install chromium`)
 npm run balance      # bots play the real simulation (casual + reasonable), prints the wave distribution per meta level/map
 ```
@@ -172,7 +180,7 @@ Technical (verified, see `tests/QA_CHECKLIST.md`):
 - [x] Pause on tab hide / blur, plus an iOS `AudioContext.resume()` on `touchend`.
 
 What **you** need to do in the [Developer Portal](https://developer.crazygames.com/):
-1. Create the game → upload `release/chroma-frontier-web-v1.4.0.zip` as **HTML5** (index.html at the zip root) or the single-file build `release/chroma-frontier-single.html` (built with `python3 scripts/bundle_single.py dist`).
+1. Create the game → upload `release/chroma-frontier-web-v1.5.0.zip` as **HTML5** (index.html at the zip root) or the single-file build `release/chroma-frontier-single.html` (built with `python3 scripts/bundle_single.py dist`).
 2. Settings: orientation **both**, mobile **yes**; **Progress save: "Yes, using the Data module"**.
 3. Paste the description/controls/tags from `store_assets/listing.md`; upload the 3 covers (1920×1080, 800×1200, 800×800) and the 2 preview videos (`preview_landscape_1920x1080.mp4`, `preview_portrait_1080x1620.mp4`).
 4. Record 2 preview videos (15–20 s, no sound, no cursor): landscape 1080p 16:9 and portrait 1080p 2:3. Tip: play at 1.5x, show a merge → fusion → boss kill → skill pick.

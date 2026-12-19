@@ -89,6 +89,15 @@ const EN = {
   lbFail: 'Online posting failed. Your record stays on this device.', lbMyBest: 'Your best', lbEmpty: 'No records yet. Be the first!',
   lbAsk: 'Post wave {n} to the ranking?', lbPostNow: 'Post to ranking (ends the run)', lbYou: 'You', lbRefresh: 'Refresh',
   lbTop10: 'Top 10 cut: wave {n}', lbTop10Open: 'Top 10 has room: any wave gets in',
+  // v1.5 desktop click coach, wave-5 badge, daily quests + streak
+  coach1: 'Click a tower → click an empty tile', coach2: 'Click a matching tower to merge',
+  w5Badge: 'Next boss in {b} waves · {n} to the cheapest upgrade', w5BadgeReady: 'Next boss in {b} waves · An upgrade is ready',
+  w5BadgeMax: 'Next boss in {b} waves', questsTitle: 'Daily quests', questBtn: 'Quests {d}/3',
+  q_daily: 'Play 1 Daily Challenge run', q_fuse: 'Fuse towers 3 times', q_wave: 'Reach wave 5',
+  questDone: 'Quest complete', questsReset: 'New quests in {t} (UTC)', allDoneToday: 'All done today! See you tomorrow',
+  streakTitle: '3-day streak', streakDesc: 'Finish all 3 quests 3 days in a row: +{n}💎', streakDays: '{n}-day streak',
+  streakBonus: '🔥 3-day streak! +{n}💎 · restore ticket refilled', ticketLine: '🎟 Restore ticket ×{n}: covers one missed day for you',
+  ticketUsed: '🎟 Restore ticket used: your streak is safe', todayRanking: "Today's ranking",
 };
 type Dict = typeof EN;
 const KO: Dict = {
@@ -179,6 +188,15 @@ const KO: Dict = {
   lbFail: '온라인 등록에 실패했어요. 기록은 기기에 남아 있어요.', lbMyBest: '내 최고 기록', lbEmpty: '아직 기록이 없어요. 첫 기록을 남겨 보세요!',
   lbAsk: '웨이브 {n} 기록을 랭킹에 올릴까요?', lbPostNow: '랭킹 등록 (부활 없이 종료)', lbYou: '나', lbRefresh: '새로고침',
   lbTop10: 'Top 10 진입: 웨이브 {n}', lbTop10Open: 'Top 10에 빈자리가 있어요: 어떤 기록이든 들어가요',
+  // v1.5 데스크톱 클릭 코치, 웨이브 5 배지, 데일리 퀘스트 + 스트릭
+  coach1: '타워 클릭 → 빈 칸 클릭', coach2: '같은 타워를 클릭하면 합쳐져요',
+  w5Badge: '다음 보스까지 {b}웨이브 · 가장 싼 강화까지 {n}', w5BadgeReady: '다음 보스까지 {b}웨이브 · 지금 강화 가능',
+  w5BadgeMax: '다음 보스까지 {b}웨이브', questsTitle: '오늘의 퀘스트', questBtn: '퀘스트 {d}/3',
+  q_daily: '데일리 도전 1판 플레이', q_fuse: '타워 퓨전 3회', q_wave: '웨이브 5 도달',
+  questDone: '퀘스트 완료', questsReset: '새 퀘스트까지 {t} (UTC 자정)', allDoneToday: '오늘 퀘스트 완료! 내일 또 만나요',
+  streakTitle: '3일 스트릭', streakDesc: '3일 연속 모두 완료하면 💎+{n}', streakDays: '{n}일 연속',
+  streakBonus: '🔥 3일 연속 달성! 💎+{n} · 복구권 충전', ticketLine: '🎟 복구권 ×{n}: 하루를 놓쳐도 스트릭을 지켜줘요',
+  ticketUsed: '🎟 복구권을 써서 스트릭을 지켰어요', todayRanking: '오늘의 랭킹 보기',
 };
 export const DICTS: Record<Lang, Dict> = { en: EN, ko: KO };
 let cur: Lang = 'en';

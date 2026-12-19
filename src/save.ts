@@ -7,9 +7,18 @@ const KEY = 'chromaFrontier.save.v1';
 
 export interface DailyState { date: string; best: number; claimed: boolean; streak: number; last: string }
 export interface Blueprint { lv: number; cards: number }
-export const SAVE_VERSION = 3;
+/** v4 (game v1.5): daily quests (UTC day) + a 3-day streak with one restore ticket */
+export interface QuestState {
+  day: string;                                   // UTC YYYY-MM-DD the progress belongs to
+  prog: { daily: number; fuse: number; wave: number };
+  claimed: string[];                             // quest ids already paid out today
+  streak: number;                                // consecutive UTC days with all 3 quests done
+  lastFull: string;                              // last UTC day all 3 were done
+  tickets: number;                               // restore tickets (0..1): cover one missed day
+}
+export const SAVE_VERSION = 4;
 export interface SaveData {
-  v: 3;
+  v: 4;
   shards: number;
   upg: Record<string, number>;
   settings: { music: boolean; sfx: boolean; lang: '' | 'en' | 'ko'; autoWave: boolean };
@@ -25,6 +34,11 @@ export interface SaveData {
   hints: Record<string, boolean>;
   // v3 (game v1.3): blueprint cards per tower / support module
   blueprints: Record<string, Blueprint>;
+  // v4 (game v1.5): desktop click coach seen + daily quests / streak
+  quests: QuestState;
+}
+export function defaultQuests(): QuestState {
+  return { day: '', prog: { daily: 0, fuse: 0, wave: 0 }, claimed: [], streak: 0, lastFull: '', tickets: 1 };
 }
 function defaultBlueprints(): Record<string, Blueprint> {
   const o: Record<string, Blueprint> = {};
@@ -34,9 +48,10 @@ function defaultBlueprints(): Record<string, Blueprint> {
 
 export function defaultSave(): SaveData {
   return {
-    v: 3, shards: 0, upg: {}, settings: { music: true, sfx: true, lang: '', autoWave: true }, tutorialDone: false, best: 0, runs: 0, totalShards: 0,
+    v: 4, shards: 0, upg: {}, settings: { music: true, sfx: true, lang: '', autoWave: true }, tutorialDone: false, best: 0, runs: 0, totalShards: 0,
     maps: {}, lastMap: 'ring', missions: [], daily: { date: '', best: 0, claimed: false, streak: 0, last: '' }, hints: {},
     blueprints: defaultBlueprints(),
+    quests: defaultQuests(),
   };
 }
 
@@ -44,7 +59,7 @@ export let save: SaveData = defaultSave();
 
 const num = (x: unknown, d = 0) => (typeof x === 'number' && isFinite(x) && x >= 0 ? x : d);
 
-/** Accepts any older/partial/corrupt save (v1, v2, v3) and returns a valid v3 save without losing progress. */
+/** Accepts any older/partial/corrupt save (v1, v2, v3, v4) and returns a valid v4 save without losing progress. */
 export function migrate(d: Record<string, unknown> | null): SaveData {
   const base = defaultSave();
   if (!d || typeof d !== 'object') return base;
@@ -60,6 +75,7 @@ export function migrate(d: Record<string, unknown> | null): SaveData {
     daily: { ...base.daily, ...((d.daily as object) || {}) },
     hints: { ...((d.hints as Record<string, boolean>) || {}) },
     blueprints: defaultBlueprints(),
+    quests: defaultQuests(),
   };
   if (typeof out.settings.autoWave !== 'boolean') out.settings.autoWave = true;
   // v2 -> v3: everything above is kept as is; blueprints start at Lv.1 with no cards
@@ -78,7 +94,19 @@ export function migrate(d: Record<string, unknown> | null): SaveData {
     if (out.tutorialDone) out.hints.v11 = false;
   }
   for (const k of Object.keys(out.maps)) out.maps[k] = { best: num(out.maps[k]?.best) };
-  out.v = 3;
+  // v3 -> v4: quests start empty with one restore ticket; a stored quest block is validated field by field
+  const q = d.quests as Partial<QuestState> | undefined;
+  if (q && typeof q === 'object') {
+    const day = (x: unknown) => (typeof x === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(x) ? x : '');
+    const p = (q.prog || {}) as Partial<QuestState['prog']>;
+    out.quests = {
+      day: day(q.day), lastFull: day(q.lastFull),
+      prog: { daily: Math.floor(num(p.daily)), fuse: Math.floor(num(p.fuse)), wave: Math.floor(num(p.wave)) },
+      claimed: Array.isArray(q.claimed) ? q.claimed.filter(x => typeof x === 'string') : [],
+      streak: Math.floor(num(q.streak)), tickets: Math.min(1, Math.floor(num(q.tickets, 1))),
+    };
+  }
+  out.v = 4;
   return out;
 }
 

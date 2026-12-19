@@ -520,7 +520,7 @@ await test('save migration: a v1.0 save keeps shards/upgrades/best and gains map
   await ctx.addInitScript(() => { if (!sessionStorage.getItem('seeded')) { sessionStorage.setItem('seeded', '1'); localStorage.setItem('chromaFrontier.save.v1', JSON.stringify({ v: 1, shards: 321, upg: { atk: 3, gold: 1 }, settings: { music: false, sfx: true, lang: '' }, tutorialDone: true, best: 14, runs: 9, totalShards: 600 })); } });
   const { page } = await open({ ctx, fresh: false });
   const s = await G(page, () => ({ save: window.__cf.save, meta: window.__cf.game.meta, tut: window.__cf.S.tut }));
-  assert(s.save.v === 3 && s.save.shards === 321 && s.save.upg.atk === 3 && s.save.best === 14 && s.save.maps.ring.best === 14 && s.save.settings.music === false, JSON.stringify(s.save));
+  assert(s.save.v === 4 && s.save.shards === 321 && s.save.upg.atk === 3 && s.save.best === 14 && s.save.maps.ring.best === 14 && s.save.settings.music === false, JSON.stringify(s.save));
   assert(Array.isArray(s.save.missions) && s.meta.atk === 3 && s.tut === 0, 'migrated + applied');
   // Crossing is unlocked by the migrated best (14 >= 10)
   await G(page, () => window.__cf.showMaps());
@@ -986,14 +986,14 @@ await test('v1.3 save v2 -> v3: shards, upgrades, missions, maps and daily strea
   const { page } = await open({ ctx, fresh: false });
   const s = await G(page, () => ({ save: window.__cf.save, meta: window.__cf.game.meta, map: window.__cf.game.map.id }));
   const sv = s.save;
-  assert(sv.v === 3 && sv.shards === 777 && sv.upg.atk === 4 && sv.upg.overdrive === 1 && sv.best === 23 && sv.runs === 31 && sv.totalShards === 2400, 'core fields ' + JSON.stringify(sv));
+  assert(sv.v === 4 && sv.shards === 777 && sv.upg.atk === 4 && sv.upg.overdrive === 1 && sv.best === 23 && sv.runs === 31 && sv.totalShards === 2400, 'core fields ' + JSON.stringify(sv));
   assert(sv.maps.cross.best === 14 && sv.lastMap === 'cross' && s.map === 'cross' && sv.missions.length === 3 && sv.daily.streak === 6 && sv.daily.claimed && sv.hints.aff, 'progress kept');
   assert(sv.settings.sfx === false && sv.settings.lang === 'ko' && sv.settings.autoWave === true, 'settings kept + AUTO-WAVE default on');
   assert(Object.keys(sv.blueprints).length === 11 && Object.values(sv.blueprints).every(b => b.lv === 1 && b.cards === 0), 'blueprints initialised');
   assert(s.meta.atk === 4 && s.meta.bp_R === 1, 'meta + blueprint levels reach the run');
   const raw = await G(page, () => JSON.parse(localStorage.getItem('chromaFrontier.save.v1')));
   await page.reload(); await page.waitForFunction(() => window.__cf && window.__cf.game);
-  assert(await G(page, () => window.__cf.save.v) === 3 && raw.shards === 777, 'v3 written and re-read');
+  assert(await G(page, () => window.__cf.save.v) === 4 && raw.shards === 777, 'v4 written and re-read');
   await ctx.close();
 });
 
@@ -1532,6 +1532,266 @@ await test('v1.4 ranking on the owner portal: mhsssshin.github.io (no SDK) is on
     await page.waitForTimeout(800);
     if (online) assert(reqs.includes('GET') && await page.locator('.lbr').count() === 12, 'portal fetched the Top list');
     else assert(reqs.length === 0, 'no request from another host');
+    assert(errors.length === 0, errors.join(' | '));
+    await ctx.close();
+  }
+});
+
+// ---------------------------------------------------------------- v1.5
+const rectOf = (page, sel) => G(page, (sel) => { const el = document.querySelector(sel); if (!el) return null; const r = el.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, w: r.width, h: r.height, fs: parseFloat(getComputedStyle(el).fontSize), over: el.scrollWidth - el.clientWidth, vis: !el.classList.contains('hidden') && r.width > 0 }; }, sel);
+const PHONES = [{ width: 390, height: 844 }, { width: 844, height: 390 }];
+
+await test('v1.5 desktop coach: 3 s "click a tower -> click an empty tile" once before wave 1, inside the board, clear of the key bar (EN+KO)', async () => {
+  for (const locale of ['en-US', 'ko-KR']) {
+    const { page, errors, ctx } = await open({ viewport: DESK, locale });
+    const st = await G(page, () => { const cf = window.__cf, li = cf.layoutInfo(); return { open: cf.coachOpen, wave: cf.game.wave, phaseT: cf.game.phaseT, flag: cf.save.hints.clickCoach, txt: document.getElementById('coach').textContent, board: { left: li.bx, top: li.by, right: li.bx + li.cs * cf.world.W, bottom: li.by + li.cs * cf.world.H } }; });
+    assert(st.open && st.flag && st.wave === 0, 'coach open before wave 1, flag saved ' + JSON.stringify(st));
+    assert(st.phaseT >= 2.9, 'first wave waits for the coach: ' + st.phaseT);
+    assert(locale === 'ko-KR' ? /타워 클릭 → 빈 칸 클릭/.test(st.txt) : /Click a tower → click an empty tile/.test(st.txt), 'coach text ' + st.txt);
+    const c = await rectOf(page, '#coach'), kh = await rectOf(page, '#keyhints'), hud = await rectOf(page, '#hud'), ctl = await rectOf(page, '#controls'), rec = await rectOf(page, '#recipes');
+    assert(c.left >= st.board.left - 0.5 && c.right <= st.board.right + 0.5 && c.top >= st.board.top - 0.5 && c.bottom <= st.board.bottom + 0.5, 'coach inside the board ' + JSON.stringify([c, st.board]));
+    for (const [n, r] of [['keyhints', kh], ['hud', hud], ['controls', ctl], ['recipes', rec]]) assert(!overlap(c, r), `coach overlaps ${n} ` + JSON.stringify([c, r]));
+    assert(kh.vis && c.over <= 0 && c.fs >= 11, 'key bar shown, coach text fits ' + JSON.stringify(c));
+    await page.screenshot({ path: `${SHOTS}/v15_desktop_coach_${locale.slice(0, 2)}.png` });
+    await page.waitForTimeout(3300);
+    assert(!(await G(page, () => window.__cf.coachOpen)), 'coach gone after 3 s');
+    await page.waitForFunction(() => window.__cf.game.wave >= 1, null, { timeout: 4000 });
+    // once per save: a reload (same storage) does not show it again
+    await page.reload(); await page.waitForFunction(() => window.__cf && window.__cf.game);
+    await G(page, () => window.__cf.closeIntro());
+    assert(!(await G(page, () => window.__cf.coachOpen)), 'coach not shown twice');
+    assert(errors.length === 0, errors.join(' | '));
+    await ctx.close();
+  }
+  // a click closes it early; phones never get it
+  {
+    const { page, ctx } = await open({ viewport: DESK });
+    const [x, y] = await G(page, () => window.__cf.cellScreen(0));
+    await page.mouse.click(x, y);
+    assert(!(await G(page, () => window.__cf.coachOpen)), 'a click closes the coach');
+    await ctx.close();
+  }
+  for (const viewport of PHONES) {
+    const { page, errors, ctx } = await open({ viewport, touch: true });
+    await page.waitForTimeout(200);
+    const st = await G(page, () => ({ open: window.__cf.coachOpen, flag: !!window.__cf.save.hints.clickCoach, hidden: document.getElementById('coach').classList.contains('hidden') }));
+    assert(!st.open && !st.flag && st.hidden, 'no coach on phones ' + JSON.stringify([viewport, st]));
+    assert(errors.length === 0, errors.join(' | '));
+    await ctx.close();
+  }
+});
+
+await test('v1.5 first run: the first color fusion lands within 10 s (market Yellow or guided summons), fusion toast reused', async () => {
+  // a) desktop, the quick way: key 1 buys the Yellow★1 in slot 1, then fuse it with a starting Red
+  {
+    const { page, errors, ctx } = await open({ viewport: DESK });
+    const m0 = await G(page, () => window.__cf.game.market[0]);
+    assert(m0 && m0.col === 'Y' && m0.tier === 1, 'first-run market slot 1 is a Yellow★1 ' + JSON.stringify(m0));
+    const t0 = Date.now();
+    await page.waitForTimeout(1200); // reading time
+    await page.keyboard.press('Digit1');
+    const st = await G(page, () => ({ tut: window.__cf.S.tut, forced: window.__cf.game.forced, finger: window.__cf.vs.finger }));
+    assert(st.tut === 4 && !st.forced.includes('Y'), 'bought Yellow jumps to the fusion step ' + JSON.stringify(st));
+    await page.waitForTimeout(200);
+    const fin = await G(page, () => window.__cf.vs.finger);
+    assert(fin, 'finger shows the fusion');
+    await page.waitForTimeout(1000);
+    await dragCell(page, fin.a, fin.b);
+    const el = (Date.now() - t0) / 1000;
+    await page.waitForTimeout(150); // the fusion event (and its toast) is handled on the next frame
+    const r = await G(page, () => ({ f: window.__cf.game.stats.fusions, tut: window.__cf.S.tut, done: window.__cf.save.tutorialDone, toast: [...document.querySelectorAll('#toast .toast')].map(e => e.textContent).join('|'), forced: window.__cf.game.forced }));
+    assert(r.f === 1 && r.tut === 0 && r.done && r.forced.length === 0, 'fusion ends the tutorial ' + JSON.stringify(r));
+    assert(/fight on their own/.test(r.toast), 'the existing fusion toast is reused: ' + r.toast);
+    assert(el < 10, 'first fusion in ' + el.toFixed(1) + ' s');
+    console.log('   market path: first fusion after', el.toFixed(1), 's');
+    assert(errors.length === 0, errors.join(' | '));
+    await ctx.close();
+  }
+  // b) phone, the guided way at a human pace (1.2 s per step): merge, summon, summon, fuse
+  {
+    const { page, errors, ctx } = await open({ viewport: { width: 390, height: 844 }, touch: true });
+    const t0 = Date.now();
+    await page.waitForTimeout(1200);
+    const f1 = await G(page, () => window.__cf.vs.finger);
+    await touchDrag(page, f1.a, f1.b);
+    await page.waitForTimeout(1200); await page.tap('#btnSummon');
+    await page.waitForTimeout(1200); await page.tap('#btnSummon');
+    await page.waitForTimeout(1200);
+    const fin = await G(page, () => window.__cf.vs.finger);
+    assert(fin, 'finger shows the fusion ' + JSON.stringify(await G(page, () => ({ tut: window.__cf.S.tut, g: window.__cf.game.grid.filter(Boolean).map(u => u.col + u.tier) }))));
+    await touchDrag(page, fin.a, fin.b);
+    const el = (Date.now() - t0) / 1000;
+    const r = await G(page, () => ({ f: window.__cf.game.stats.fusions, tut: window.__cf.S.tut }));
+    assert(r.f === 1 && r.tut === 0, 'guided fusion ' + JSON.stringify(r));
+    assert(el < 10, 'guided first fusion in ' + el.toFixed(1) + ' s');
+    console.log('   guided path (phone): first fusion after', el.toFixed(1), 's');
+    // c) the same phone run with a tap on market slot 1 also works (touch)
+    assert(errors.length === 0, errors.join(' | '));
+    await ctx.close();
+  }
+  {
+    const { page, errors, ctx } = await open({ viewport: { width: 390, height: 844 }, touch: true });
+    await page.tap('#market .mslot[data-m="0"]');
+    const st = await G(page, () => ({ tut: window.__cf.S.tut, ys: window.__cf.game.grid.filter(u => u && u.col === 'Y').length }));
+    assert(st.tut === 4 && st.ys === 1, 'tap on market slot 1 = Yellow + fusion step ' + JSON.stringify(st));
+    assert(errors.length === 0, errors.join(' | '));
+    await ctx.close();
+  }
+});
+
+await test('v1.5 wave-5 badge: one line (next boss + cheapest upgrade), never over the HUD (390x844, 844x390, 1280x720 x EN/KO)', async () => {
+  for (const viewport of [...PHONES, DESK]) for (const locale of ['en-US', 'ko-KR']) {
+    const { page, errors, ctx } = await open({ viewport, touch: viewport !== DESK, locale });
+    await setBoard(page, [[11, 'R', 2]]);
+    await G(page, () => { const cf = window.__cf; cf.save.shards = 3; cf.game.wave = 5; cf.game.phase = 'break'; cf.game.events.push({ t: 'waveclear', n: 5, bonus: 10 }); });
+    await page.waitForSelector('#runBadge', { timeout: 2000 });
+    await page.waitForTimeout(450); // past the fade-in
+    const b = await rectOf(page, '#runBadge'), hud = await rectOf(page, '#hud');
+    const txt = await G(page, () => document.getElementById('runBadge').textContent);
+    const hudKids = await G(page, () => [...document.querySelectorAll('#hud > *')].filter(e => !e.classList.contains('hidden') && e.getBoundingClientRect().width > 0).map(e => { const r = e.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom }; }));
+    assert(!overlap(b, hud) && hudKids.every(k => !overlap(b, k)), 'badge clear of the HUD ' + JSON.stringify([viewport, locale, b, hud]));
+    assert(b.left >= 0 && b.right <= viewport.width && b.bottom <= viewport.height, 'badge on screen');
+    assert(b.h <= b.fs * 3, 'one line: h=' + b.h + ' fs=' + b.fs);
+    assert(b.over <= 1, 'text not cut off (' + locale + ' ' + viewport.width + ') over=' + b.over + ' ' + txt);
+    assert(locale === 'ko-KR' ? /다음 보스까지 5웨이브 · 가장 싼 강화까지 💎\d+/.test(txt) : /Next boss in 5 waves · 💎\d+ to the cheapest upgrade/.test(txt), 'badge text ' + txt);
+    await page.screenshot({ path: `${SHOTS}/v15_w5badge_${viewport.width}x${viewport.height}_${locale.slice(0, 2)}.png` });
+    // ready-to-buy variant
+    await G(page, () => { window.__cf.save.shards = 9999; window.__cf.showRunBadge(); });
+    const t2 = await G(page, () => document.getElementById('runBadge').textContent);
+    assert(locale === 'ko-KR' ? /지금 강화 가능/.test(t2) : /upgrade is ready/.test(t2), 'ready text ' + t2);
+    assert(errors.length === 0, errors.join(' | '));
+    await ctx.close();
+  }
+});
+
+await test('v1.5 daily quests: daily run / 3 fusions / wave 5 pay shards once, UTC day reset, ranking button opens the daily tab', async () => {
+  const { page, errors, ctx, lbReqs } = await open({ viewport: DESK });
+  const q0 = await G(page, () => ({ q: window.__cf.save.quests, day: window.__cf.utcDay(), iso: new Date().toISOString().slice(0, 10) }));
+  assert(q0.q.day === q0.day && q0.day === q0.iso && q0.q.tickets === 1 && q0.q.streak === 0, 'quests start on the UTC day with one ticket ' + JSON.stringify(q0));
+  await setBoard(page, []);
+  // missions pay shards for fusions too: mark them all done so only quest rewards move the count
+  await G(page, () => { const cf = window.__cf; for (let k = 0; k < 50 && cf.activeMissions().length; k++) cf.save.missions.push(...cf.activeMissions().map(m => m.id)); });
+  const sh0 = await G(page, () => window.__cf.save.shards);
+  // fusions are counted from real merges
+  const [a, b, c, d, e, f] = await freeCells(page, 6);
+  await setBoard(page, [[a, 'R', 1], [b, 'Y', 1], [c, 'B', 1], [d, 'Y', 1], [e, 'R', 1], [f, 'B', 1]]);
+  await dragCell(page, a, b); await dragCell(page, c, d);
+  await page.waitForTimeout(150); // merge events are handled on the next frame
+  assert(await G(page, () => window.__cf.save.quests.prog.fuse) === 2, '2 fusions counted');
+  await dragCell(page, e, f);
+  await page.waitForTimeout(150);
+  let q = await G(page, () => ({ q: window.__cf.save.quests, sh: window.__cf.save.shards }));
+  assert(q.q.prog.fuse === 3 && q.q.claimed.includes('fuse') && q.sh === sh0 + 15, 'fuse quest paid +15 ' + JSON.stringify(q));
+  await dragCell(page, b, d).catch(() => { }); // O + G: no quest double pay
+  // wave 5 reached
+  await G(page, () => { const cf = window.__cf; cf.game.events.push({ t: 'wave', n: 5, boss: false }); });
+  await page.waitForTimeout(100);
+  q = await G(page, () => ({ q: window.__cf.save.quests, sh: window.__cf.save.shards }));
+  assert(q.q.claimed.includes('wave') && q.sh === sh0 + 35, 'wave quest paid +20 ' + JSON.stringify(q));
+  // a daily run counts when it ends
+  await G(page, () => window.__cf.newRun({ daily: true }));
+  await G(page, () => { window.__cf.game.wave = 2; });
+  await endRun(page, { revived: true, wave: 2 });
+  q = await G(page, () => ({ q: window.__cf.save.quests, sh: window.__cf.save.shards, today: window.__cf.utcDay() }));
+  assert(q.q.claimed.length === 3 && q.q.streak === 1 && q.q.lastFull === q.today, 'all 3 done = streak day 1 ' + JSON.stringify(q.q));
+  // game over: quest button -> quest sheet -> today's ranking (daily tab)
+  await page.click('#sheet [data-a=quests]');
+  const sheet = await G(page, () => ({ rows: document.querySelectorAll('#sheet .mission.quest').length, done: document.querySelectorAll('#sheet .mission.quest.done').length, streak: !!document.getElementById('streakBox'), reset: document.getElementById('questReset')?.textContent, pips: document.querySelectorAll('#streakBox .sp.on').length }));
+  assert(sheet.rows === 3 && sheet.done === 3 && sheet.streak && /UTC/.test(sheet.reset) && sheet.pips === 1, 'quest sheet ' + JSON.stringify(sheet));
+  await page.waitForTimeout(1100);
+  const reset2 = await G(page, () => document.getElementById('questReset')?.textContent);
+  assert(reset2 && reset2 !== sheet.reset, 'UTC countdown ticks');
+  await page.click('#sheet [data-a=qrank]');
+  const lb = await G(page, () => ({ on: document.querySelector('#sheet .lbtab.on')?.dataset.m, list: document.getElementById('lbList')?.textContent }));
+  assert(lb.on === 'daily' && /unavailable/.test(lb.list), 'ranking sheet on the Daily tab (offline fallback) ' + JSON.stringify(lb));
+  assert(lbReqs.length === 0, 'offline: no leaderboard requests');
+  await page.click('#sheet [data-a=back]');
+  assert(await G(page, () => !!document.getElementById('streakBox')), 'back returns to the quest sheet');
+  assert(errors.length === 0, errors.join(' | '));
+  await ctx.close();
+  // online (mocked): the button asks for mode=daily
+  {
+    const { page, ctx, lbReqs } = await open({ viewport: DESK, query: '?nosdk=1&test=1&lb=on', lbRoute: lbMock() });
+    await G(page, () => window.__cf.showQuests());
+    await page.click('#sheet [data-a=qrank]');
+    await page.waitForFunction(() => document.querySelectorAll('#lbList .lbr').length > 0, null, { timeout: 4000 });
+    assert(lbReqs.some(r => r.method === 'GET' && /mode=eq\.daily/.test(r.url) && /game_slug=eq\.chroma-frontier/.test(r.url)), 'GET for the daily mode ' + JSON.stringify(lbReqs.map(r => r.url)));
+    assert(!lbReqs.some(r => r.method !== 'GET'), 'no POST from the quest sheet');
+    await ctx.close();
+  }
+});
+
+await test('v1.5 streak: 3 days in a row = bonus + ticket refill, one missed day spends the ticket, no ticket = quiet reset', async () => {
+  const { page, errors, ctx } = await open({ viewport: DESK });
+  await setBoard(page, []);
+  const finishToday = () => G(page, () => { const cf = window.__cf; cf.questBump('fuse', 3, 'add'); cf.questBump('wave', 5, 'max'); cf.questBump('daily', 1, 'max'); });
+  const shift = (o) => G(page, (o) => { const cf = window.__cf, q = cf.save.quests; q.day = cf.utcDay(o.day); if (o.last !== undefined) q.lastFull = o.last === null ? '' : cf.utcDay(o.last); if (o.streak !== undefined) q.streak = o.streak; if (o.tickets !== undefined) q.tickets = o.tickets; return cf.questRoll(); }, o);
+  const Q = () => G(page, () => ({ ...window.__cf.save.quests, sh: window.__cf.save.shards }));
+  // day 1 (yesterday-2 ... ) -> simulate: yesterday was day 2 with streak 2
+  await shift({ day: -1, last: -1, streak: 2, tickets: 0 });
+  let q = await Q();
+  assert(q.streak === 2 && q.prog.fuse === 0 && q.claimed.length === 0, 'new day keeps the streak, fresh quests ' + JSON.stringify(q));
+  const sh0 = q.sh;
+  await finishToday();
+  q = await Q();
+  assert(q.streak === 3 && q.tickets === 1 && q.sh === sh0 + 50 + 50, 'day 3: quests 50 + streak bonus 50, ticket refilled ' + JSON.stringify(q));
+  await page.waitForTimeout(1000);
+  const toasts = await G(page, () => [...document.querySelectorAll('#toast .toast')].map(e => e.textContent).join('|'));
+  assert(/3-day streak/.test(toasts), 'bonus toast ' + toasts);
+  // missed yesterday with a ticket: kept
+  await shift({ day: -2, last: -2, streak: 4, tickets: 1 });
+  q = await Q();
+  assert(q.streak === 4 && q.tickets === 0 && q.lastFull === await G(page, () => window.__cf.utcDay(-1)), 'ticket covers the missed day ' + JSON.stringify(q));
+  await page.waitForTimeout(1100);
+  assert(/Restore ticket used/.test(await G(page, () => [...document.querySelectorAll('#toast .toast')].map(e => e.textContent).join('|'))), 'ticket toast');
+  await finishToday();
+  q = await Q();
+  assert(q.streak === 5, 'streak continues after the ticket ' + JSON.stringify(q));
+  // missed a day, no ticket: quiet reset (no toast), then today starts a fresh streak
+  await shift({ day: -2, last: -2, streak: 5, tickets: 0 });
+  q = await Q();
+  assert(q.streak === 0 && q.tickets === 0, 'no ticket: reset ' + JSON.stringify(q));
+  await finishToday();
+  assert((await Q()).streak === 1, 'fresh streak day 1');
+  // a long gap with a ticket still resets (the ticket covers exactly one day) and keeps the ticket
+  await shift({ day: -4, last: -4, streak: 2, tickets: 1 });
+  q = await Q();
+  assert(q.streak === 0 && q.tickets === 1, 'long gap resets, ticket kept ' + JSON.stringify(q));
+  // the quest sheet fits on phones in EN/KO
+  assert(errors.length === 0, errors.join(' | '));
+  await ctx.close();
+  for (const viewport of [...PHONES, DESK]) for (const locale of ['en-US', 'ko-KR']) {
+    const { page, errors, ctx } = await open({ viewport, touch: viewport !== DESK, locale });
+    await G(page, () => window.__cf.showQuests());
+    const r = await G(page, () => { const sh = document.getElementById('sheet'), r = sh.getBoundingClientRect(); const kids = [...sh.querySelectorAll('.mission, .streakbox, .btn')].map(e => e.scrollWidth - e.clientWidth); return { h: sh.scrollWidth - sh.clientWidth, inView: r.top >= -0.5 && r.bottom <= innerHeight + 0.5, kid: Math.max(...kids), minFs: Math.min(...[...sh.querySelectorAll('.note, .mt, .btn')].map(e => parseFloat(getComputedStyle(e).fontSize))) }; });
+    assert(r.h <= 0 && r.inView && r.kid <= 1 && r.minFs >= 10, 'quest sheet fits ' + JSON.stringify([viewport, locale, r]));
+    await page.screenshot({ path: `${SHOTS}/v15_quests_${viewport.width}x${viewport.height}_${locale.slice(0, 2)}.png` });
+    // pause sheet carries the quest button
+    await G(page, () => document.getElementById('modal').classList.add('hidden'));
+    await page.evaluate(() => document.getElementById('btnPause').click());
+    assert(await G(page, () => !!document.querySelector('#sheet [data-a=quests]')), 'pause sheet has the quest button');
+    assert(errors.length === 0, errors.join(' | '));
+    await ctx.close();
+  }
+});
+
+await test('v1.5 save v3 -> v4: everything kept, quests added (1 ticket); a bad v4 quest block is cleaned', async () => {
+  const v3 = { v: 3, shards: 321, upg: { atk: 2 }, settings: { music: true, sfx: true, lang: 'en', autoWave: false }, tutorialDone: true, best: 17, runs: 12, totalShards: 900,
+    maps: { ring: { best: 17 } }, lastMap: 'ring', missions: ['m_fuse1'], daily: { date: '2026-12-10', best: 7, claimed: false, streak: 3, last: '2026-12-10' }, hints: { aff: true, autofight: true },
+    blueprints: { R: { lv: 4, cards: 2 } } };
+  for (const [src, check] of [
+    [v3, (sv) => sv.v === 4 && sv.shards === 321 && sv.upg.atk === 2 && sv.best === 17 && sv.runs === 12 && sv.blueprints.R.lv === 4 && sv.daily.streak === 3 && sv.settings.autoWave === false && sv.quests.tickets === 1 && sv.quests.streak === 0],
+    [{ ...v3, v: 4, quests: { day: new Date().toISOString().slice(0, 10), prog: { daily: -3, fuse: 'x', wave: 7.6 }, claimed: [1, 'fuse'], streak: 4.9, lastFull: 'nope', tickets: 9 } },
+      (sv) => sv.v === 4 && sv.quests.prog.wave === 7 && sv.quests.prog.daily === 0 && sv.quests.prog.fuse === 0 && sv.quests.streak === 4 && sv.quests.tickets === 1 && sv.quests.lastFull === '' && sv.quests.claimed.length === 1 && sv.quests.claimed[0] === 'fuse'],
+  ]) {
+    const ctx = await browser.newContext({ locale: 'en-US', viewport: DESK });
+    await ctx.addInitScript(s => { if (!sessionStorage.getItem('seeded')) { sessionStorage.setItem('seeded', '1'); localStorage.setItem('chromaFrontier.save.v1', s); } }, JSON.stringify(src));
+    const { page, errors } = await open({ ctx, fresh: false });
+    const sv = await G(page, () => window.__cf.save);
+    assert(check(sv), 'migrated ' + JSON.stringify(sv));
+    assert(sv.quests.day === await G(page, () => window.__cf.utcDay()), 'rolled to today');
+    const raw = await G(page, () => JSON.parse(localStorage.getItem('chromaFrontier.save.v1')));
+    assert(raw.v === 4 && raw.quests, 'v4 written');
     assert(errors.length === 0, errors.join(' | '));
     await ctx.close();
   }
