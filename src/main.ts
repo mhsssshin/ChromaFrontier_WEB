@@ -1479,7 +1479,7 @@ function questBump(id: QuestId, v: number, how: 'add' | 'max') {
 /** a Daily Challenge run that got going counts once it ends (game over or leaving it) */
 function dailyRunQuest() {
   if (S.daily && game.wave >= 1) questBump('daily', 1, 'max');
-  // v1.6 holiday: any run that reached wave 1 counts as today's holiday day
+  // v1.5.1 holiday: any run that reached wave 1 counts as today's holiday day
   if (game.wave >= 1) holidayCredit();
 }
 /** pays finished quests at once; all three done = a streak day (every 3rd day: bonus + ticket refill) */
@@ -1541,7 +1541,7 @@ function showQuests(back: () => void) {
   tickGoalBadge();
 }
 
-// ------------------------------------------------------------------ v1.6 holiday event (Dec 20 - Jan 5, UTC)
+// ------------------------------------------------------------------ v1.5.1 holiday event (Dec 20 - Jan 5, UTC)
 /** every year, UTC: 12-20 .. 12-31 and 01-01 .. 01-05 */
 function holidayInSeason(now = Date.now()): boolean {
   const md = new Date(now).toISOString().slice(5, 10);

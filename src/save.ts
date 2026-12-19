@@ -36,7 +36,7 @@ export interface SaveData {
   blueprints: Record<string, Blueprint>;
   // v4 (game v1.5): desktop click coach seen + daily quests / streak
   quests: QuestState;
-  // v4, optional since game v1.6: holiday event days (UTC) + the one-time 5-day reward
+  // v4, optional since game v1.5.1: holiday event days (UTC) + the one-time 5-day reward
   holiday: HolidayState;
 }
 export interface HolidayState { days: string[]; claimed: boolean }
@@ -83,7 +83,7 @@ export function migrate(d: Record<string, unknown> | null): SaveData {
   };
   if (typeof out.settings.autoWave !== 'boolean') out.settings.autoWave = true;
   if (typeof out.settings.holidaySkin !== 'boolean') out.settings.holidaySkin = true;
-  // v1.6 (still save v4): holiday days are YYYY-MM-DD, unique, sorted; claimed must be a real boolean
+  // v1.5.1 (still save v4): holiday days are YYYY-MM-DD, unique, sorted; claimed must be a real boolean
   const hd = d.holiday as Partial<HolidayState> | undefined;
   if (hd && typeof hd === 'object') {
     const days = Array.isArray(hd.days) ? hd.days.filter((x): x is string => typeof x === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(x)) : [];

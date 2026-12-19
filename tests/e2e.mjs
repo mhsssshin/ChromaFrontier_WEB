@@ -58,7 +58,7 @@ async function open({ query = '?nosdk=1&test=1', viewport = { width: 1216, heigh
     errors.push('console: ' + tx);
   });
   if (fresh) await page.addInitScript(() => { if (!sessionStorage.getItem('kept')) { localStorage.clear(); sessionStorage.setItem('kept', '1'); } });
-  // v1.6: the holiday event follows the UTC calendar; every older test runs with it off (?holiday=0) so
+  // v1.5.1: the holiday event follows the UTC calendar; every older test runs with it off (?holiday=0) so
   // its pixels and sheets do not depend on the date. Holiday tests pass ?holiday=… or a fake clock.
   if (clock) await page.clock.setFixedTime(new Date(clock));
   if (!/holiday=/.test(query) && !clock) query += (query.includes('?') ? '&' : '?') + 'holiday=0';
@@ -1801,12 +1801,12 @@ await test('v1.5 save v3 -> v4: everything kept, quests added (1 ticket); a bad 
   }
 });
 
-// ---------------------------------------------------------------- v1.6 holiday event
+// ---------------------------------------------------------------- v1.5.1 holiday event
 const bgPixel = (page) => G(page, () => { const c = window.__cf.R.bg; if (!c) return null; const d = c.getContext('2d').getImageData(3, c.height - 4, 1, 1).data; return [d[0], d[1], d[2]]; });
 const winterPx = (p) => p && p[1] >= 70 && p[2] >= 110;   // ice blue bottom (#2f6596)
 const defaultPx = (p) => p && p[1] < 50 && p[2] < 90;     // violet dusk bottom (#2a1f4a)
 
-await test('v1.6 holiday: UTC Dec 20 - Jan 5 every year, ?holiday=1 / ?holiday=0 overrides, snow + winter sky + toggle', async () => {
+await test('v1.5.1 holiday: UTC Dec 20 - Jan 5 every year, ?holiday=1 / ?holiday=0 overrides, snow + winter sky + toggle', async () => {
   // calendar (pure, no override)
   {
     const { page, ctx } = await open({ viewport: DESK, query: '?nosdk=1&test=1&holiday=0' });
@@ -1851,7 +1851,7 @@ await test('v1.6 holiday: UTC Dec 20 - Jan 5 every year, ?holiday=1 / ?holiday=0
   }
 });
 
-await test('v1.6 holiday skin toggle: off clears the winter sky, snow and accents at once and stays off after reload', async () => {
+await test('v1.5.1 holiday skin toggle: off clears the winter sky, snow and accents at once and stays off after reload', async () => {
   const { page, errors, ctx } = await open({ viewport: DESK, query: '?nosdk=1&test=1&holiday=1' });
   await page.evaluate(() => document.getElementById('btnPause').click());
   await page.click('#sheet [data-t=holidaySkin]');
@@ -1876,7 +1876,7 @@ await test('v1.6 holiday skin toggle: off clears the winter sky, snow and accent
   await ctx.close();
 });
 
-await test('v1.6 holiday 5-day streak: 1 run or all 3 quests credit a day once; day 5 pays +100 + frame once; nothing after Jan 5', async () => {
+await test('v1.5.1 holiday 5-day streak: 1 run or all 3 quests credit a day once; day 5 pays +100 + frame once; nothing after Jan 5', async () => {
   const CLK = '2026-12-25T10:00:00Z';
   const { page, errors, ctx } = await open({ viewport: DESK, query: '?nosdk=1&test=1', clock: CLK });
   await setBoard(page, []);
@@ -1956,7 +1956,7 @@ await test('v1.6 holiday 5-day streak: 1 run or all 3 quests credit a day once; 
   }
 });
 
-await test('v1.6 holiday layout: quest sheet + quest button + HUD fit with no overlap or clipping (1280x720, 390x844 x EN/KO)', async () => {
+await test('v1.5.1 holiday layout: quest sheet + quest button + HUD fit with no overlap or clipping (1280x720, 390x844 x EN/KO)', async () => {
   for (const viewport of [DESK, { width: 390, height: 844 }]) for (const locale of ['en-US', 'ko-KR']) {
     const { page, errors, ctx } = await open({ viewport, touch: viewport !== DESK, locale, query: '?nosdk=1&test=1&holiday=1' });
     await G(page, () => { window.__cf.save.holiday.days = [window.__cf.utcDay()]; });

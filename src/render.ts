@@ -35,9 +35,9 @@ export class Renderer {
   t = 0;
   bg: HTMLCanvasElement | null = null;
   bgMap = '';
-  /** v1.6 holiday skin: winter palette, snow layer and frost accents (set by main.ts; reset bg on change) */
+  /** v1.5.1 holiday skin: winter palette, snow layer and frost accents (set by main.ts; reset bg on change) */
   winter = false;
-  /** v1.6 holiday reward: the candy-cane board frame + wreath around the core */
+  /** v1.5.1 holiday reward: the candy-cane board frame + wreath around the core */
   holidayFrame = false;
   /** snow pool: x, y (px), speed (px/s), size (px), phase; reused every frame (no per-frame allocation) */
   private snow = new Float32Array(0);
@@ -48,6 +48,7 @@ export class Renderer {
   /** set when any cached canvas may have lost its pixels (GPU context loss, tab hidden, resize) */
   cachesDirty = false;
   private frameN = 0;
+  private sentinelAt = 0;
   /** how many times the offscreen caches were rebuilt after a loss (diagnostics / tests) */
   rebuilds = 0;
   enemySpr: Record<string, HTMLCanvasElement> = {};
@@ -80,8 +81,11 @@ export class Renderer {
   /** Every cached canvas must still hold its pixels; if the GPU dropped any of them, rebuild all. */
   private checkCaches() {
     this.frameN++;
-    // isContextLost() is free; the 1px read-back sentinel (catches silent losses) runs ~once a second
-    if (!this.cachesDirty && this.frameN % 45 !== 0 && !ctxLost(this.bg)) return;
+    // isContextLost() is free; the 1px read-back sentinel (catches silent losses) runs every 300 ms of
+    // wall time (v1.5.1: was every 45 frames, which took well over a second on a slow, large canvas)
+    const now = performance.now();
+    if (!this.cachesDirty && now - this.sentinelAt < 300 && !ctxLost(this.bg)) return;
+    this.sentinelAt = now;
     let lost = this.cachesDirty || ctxLost(this.bg) || ctxLost(this.enemySpr['blot']);
     if (!lost) lost = !opaqueAt(this.bg, 2, 2) || !opaqueAt(this.enemySpr['blot'], ENEMY_SPR / 2, ENEMY_SPR / 2);
     if (!lost) return;
@@ -316,7 +320,7 @@ export class Renderer {
     const g = c.getContext('2d')!;
     g.scale(this.dpr, this.dpr);
     const grd = g.createLinearGradient(0, 0, 0, this.H);
-    // v1.6 holiday: a winter night sky (deep navy -> ice blue) instead of the violet dusk
+    // v1.5.1 holiday: a winter night sky (deep navy -> ice blue) instead of the violet dusk
     if (this.winter) { grd.addColorStop(0, '#0a1432'); grd.addColorStop(0.6, '#173a66'); grd.addColorStop(1, '#2f6596'); }
     else { grd.addColorStop(0, '#1b1838'); grd.addColorStop(1, '#2a1f4a'); }
     g.fillStyle = grd; g.fillRect(0, 0, this.W, this.H);
@@ -667,7 +671,7 @@ export class Renderer {
   }
 
   /**
-   * v1.6 holiday snow: a screen-fixed layer separate from `parts`, one pass at the end of draw().
+   * v1.5.1 holiday snow: a screen-fixed layer separate from `parts`, one pass at the end of draw().
    * 40-60 flakes by screen width (30 on phones), kept in one Float32Array that is only rebuilt on resize.
    */
   private drawSnow(dt: number) {
@@ -818,7 +822,7 @@ export class Renderer {
     }
   }
 
-  /** v1.6 holiday: a soft snow pile at a unit's feet (drawn behind the sprite and the tier stars) */
+  /** v1.5.1 holiday: a soft snow pile at a unit's feet (drawn behind the sprite and the tier stars) */
   private snowPile(x: number, y: number, rx: number, ry: number) {
     const g = this.g;
     g.globalAlpha = 0.6; g.fillStyle = '#eef8ff';
@@ -826,7 +830,7 @@ export class Renderer {
     g.globalAlpha = 0.5; g.beginPath(); g.ellipse(x - rx * 0.45, y - ry * 0.5, rx * 0.4, ry * 0.8, 0, 0, 7); g.fill();
     g.globalAlpha = 1;
   }
-  /** v1.6 holiday: a tiny 4-point twinkle that fades in and out */
+  /** v1.5.1 holiday: a tiny 4-point twinkle that fades in and out */
   private sparkle(x: number, y: number, r: number, ph: number) {
     const k = Math.max(0, Math.sin(ph));
     if (k < 0.05) return;

@@ -370,7 +370,7 @@ body.kb .brk .intel .ix:not(.next) { display: none; }
 .missions.quests .mt .note { font-size: 1em; opacity: .75; }
 .missions.quests .mission.done .mt { color: #9dffc0; }
 
-/* ---------- v1.6 holiday event ---------- */
+/* ---------- v1.5.1 holiday event ---------- */
 .holidaybox { display: flex; flex-direction: column; gap: 0.25em; background: linear-gradient(90deg, #2fb36a1a, #e8344a1a); border: 2px solid #bfe8ff66; border-radius: 0.9em; padding: 0.5em 0.7em; }
 .holidaybox .sthead { display: flex; align-items: center; gap: 0.6em; flex-wrap: wrap; }
 .holidaybox .hdots { display: inline-flex; gap: 0.25em; }

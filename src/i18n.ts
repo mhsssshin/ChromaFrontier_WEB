@@ -98,7 +98,7 @@ const EN = {
   streakTitle: '3-day streak', streakDesc: 'Finish all 3 quests 3 days in a row: +{n}💎', streakDays: '{n}-day streak',
   streakBonus: '🔥 3-day streak! +{n}💎 · restore ticket refilled', ticketLine: '🎟 Restore ticket ×{n}: covers one missed day for you',
   ticketUsed: '🎟 Restore ticket used: your streak is safe', todayRanking: "Today's ranking",
-  // v1.6 holiday event (Dec 20 - Jan 5, UTC)
+  // v1.5.1 holiday event (Dec 20 - Jan 5, UTC)
   holidaySkin: 'Holiday skin', holidayTitle: 'Holiday event', holidayDays: 'Holiday streak {n}/5',
   holidayDesc: 'Each day until Jan 5 (UTC): finish all 3 quests or play 1 run', holidayReward: '5 days: +100💎 + Holiday frame',
   holidayDone: 'Holiday frame unlocked! +100💎', holidayDay: '🎄 Holiday day {n}/5', holidayClaimed: '✓ Holiday frame unlocked',
@@ -201,7 +201,7 @@ const KO: Dict = {
   streakTitle: '3일 스트릭', streakDesc: '3일 연속 모두 완료하면 💎+{n}', streakDays: '{n}일 연속',
   streakBonus: '🔥 3일 연속 달성! 💎+{n} · 복구권 충전', ticketLine: '🎟 복구권 ×{n}: 하루를 놓쳐도 스트릭을 지켜줘요',
   ticketUsed: '🎟 복구권을 써서 스트릭을 지켰어요', todayRanking: '오늘의 랭킹 보기',
-  // v1.6 홀리데이 이벤트 (12/20 ~ 1/5, UTC)
+  // v1.5.1 홀리데이 이벤트 (12/20 ~ 1/5, UTC)
   holidaySkin: '홀리데이 스킨', holidayTitle: '홀리데이 이벤트', holidayDays: '홀리데이 스트릭 {n}/5',
   holidayDesc: '1월 5일까지 매일(UTC) 퀘스트 3개 완료 또는 1판 플레이', holidayReward: '5일 달성: 💎+100 + 홀리데이 프레임',
   holidayDone: '홀리데이 프레임 해금! 💎+100', holidayDay: '🎄 홀리데이 {n}/5일째', holidayClaimed: '✓ 홀리데이 프레임 해금됨',
