@@ -3,8 +3,15 @@ import {
   Col, PRIMARY, SECONDARY, TOWER, TIER_DMG, TIER_RATE, TIER_RANGE, ENEMY, EnemyKind, CARDS,
   mergeResult, MergeResult, isPrimary, isSecondary, MAX_TIER, Aff, AFFS, COMPLEMENT, WEAK_MUL, RESIST_MUL,
   MapDef, MAPS, BOSS_CYCLE, DailyMod, SUPPORTS, isSupport, isAttacker, ELEM, Elem, SUPPORT, UNLOCK_COSTS, UNLOCK_BONUS,
-  BP_STEP, BP_MAX,
+  BP_STEP, BP_MAX, isHidden, HIDDEN_SUMMON, HIDDEN_MARKET,
 } from './data';
+
+/** v1.6: a regular wave ends after 60 s (a boss wave after 78 s) — the next one starts on top of it */
+export const WAVE_LIMIT = 60, BOSS_WAVE_LIMIT = 78;
+/** v1.6: alive-enemy cap; spawns wait while the board is this full (keeps 60 fps when waves stack) */
+export const MAX_ALIVE = 90;
+/** v1.6 Purple: total distance one foe can be pulled back over its life (bosses far less) */
+export const PULL_CAP = 1.6, PULL_CAP_BOSS = 0.5;
 
 export const COLS = 5, ROWS = 5;
 export const WORLD_W = 7, WORLD_H = 7.35;
@@ -39,7 +46,7 @@ export function cellCenter(idx: number): [number, number] {
   return [1 + c + 0.5, 1 + r + 0.5];
 }
 
-export interface Unit { id: number; col: Col; tier: number; cd: number; born: number; flash: number; kick: number; aim: number }
+export interface Unit { id: number; col: Col; tier: number; cd: number; born: number; flash: number; kick: number; aim: number; /** v1.6 Nova: waves survived */ waves?: number }
 export interface Enemy {
   id: number; kind: EnemyKind; hp: number; maxHp: number; s: number; x: number; y: number;
   speed: number; armor: number; core: number; gold: number; flying: boolean; boss: boolean; size: number;
@@ -55,9 +62,13 @@ export interface Enemy {
   /** boss phase counter */
   bph: number;
   accFx: 0 | 1 | 2; shownWeak: boolean; shownResist: boolean; lastWeak: boolean;
+  /** v1.6: distance already pulled back by Purple (capped), the step it was last pulled in */
+  pulled: number; pullStep: number;
+  /** v1.6 hidden towers: Hexer hex (extra damage taken), Midas mark (extra gold on death) */
+  hexT: number; hexAmt: number; midasT: number; midasG: number;
 }
 export interface Spawn { kind: EnemyKind; aff: Aff | null; pi: number }
-export interface RunOpts { map?: string; mods?: DailyMod[]; daily?: boolean; tideAff?: Aff }
+export interface RunOpts { map?: string; mods?: DailyMod[]; daily?: boolean; tideAff?: Aff; /** v1.6 hidden-tower deck */ hidden?: Col[] }
 export interface Proj { x: number; y: number; tx: number; ty: number; target: number; speed: number; dmg: number; radius: number; col: Col; alive: boolean; tint?: number }
 /** v1.3 Iron Grid */
 export interface MarketItem { col: Col; tier: number; rare: boolean }
@@ -89,6 +100,7 @@ export type Ev =
   | { t: 'over' }
   | { t: 'revive' }
   | { t: 'gold'; v: number }
+  | { t: 'timeout'; n: number }
   | { t: 'lucky'; idx: number; tier: number }
   | { t: 'unlock'; idx: number }
   | { t: 'mint'; idx: number; v: number }
@@ -113,6 +125,13 @@ export class Game {
   phase: 'spawn' | 'clear' | 'break' = 'break';
   phaseT = 0;
   breakDur = 6;
+  /** v1.6: seconds since the current wave started (game time) and the hidden-tower deck of this run */
+  waveT = 0;
+  hidden: Col[] = [];
+  /** a boss wave ran out of time: its skill pick comes with the next wave clear */
+  owedSkill = false;
+  timeouts = 0;
+  private stepN = 0;
   queue: EnemyKind[] = [];
   spawnT = 0;
   spawnInt = 1;
@@ -128,7 +147,7 @@ export class Game {
   pendingSkill = false;
   bossAlive = false;
   stats = {
-    kills: 0, merges: 0, fusions: 0, prisms: 0, bosses: 0, summons: 0, maxTier: 1, leaks: 0,
+    kills: 0, merges: 0, fusions: 0, prisms: 0, bosses: 0, summons: 0, maxTier: 1, leaks: 0, midasGold: 0,
     weakKills: 0, whites: 0, blacks: 0, shields: 0, epics: 0, noLeakWave: 0,
     luckyMerges: 0, mintGold: 0, unlocks: 0,
   };
@@ -189,6 +208,7 @@ export class Game {
     this.mods = opts.mods || [];
     this.daily = !!opts.daily;
     this.tideAff = opts.tideAff || 'B';
+    this.hidden = (opts.hidden || []).filter(isHidden).slice(0, 3);
     this.coreMax = 20 + 4 * (meta.core || 0);
     if (this.mod('glass')) this.coreMax = Math.ceil(this.coreMax / 2);
     this.coreHp = this.coreMax;
@@ -310,6 +330,8 @@ export class Game {
     let col: Col = PRIMARY[Math.floor(this.rng() * 3)];
     if (this.rng() < this.secondChance()) col = SECONDARY[Math.floor(this.rng() * 3)];
     let tier = this.rng() < 0.1 * this.lvl('doubletap') ? 2 : 1;
+    // v1.6: one of the run's hidden towers now and then (no rng draw without a deck: daily seeds stay the same)
+    if (this.hidden.length && this.rng() < HIDDEN_SUMMON) { col = this.hidden[Math.floor(this.rng() * this.hidden.length)]; tier = 1; }
     if (this.forced.length) { col = this.forced.shift()!; tier = 1; }
     this.place(idx, col, tier);
     this.events.push({ t: 'summon', idx, col });
@@ -364,6 +386,7 @@ export class Game {
       if (lc > 0 && r.kind !== 'prism' && tier < MAX_TIER && this.rng() < lc) { tier++; lucky = true; }
       const u = this.place(to, r.col, tier);
       u.flash = 1;
+      if (r.col === 'N') u.waves = Math.max(a.waves || 0, b.waves || 0);
       this.stats.merges++;
       if (r.kind === 'fusion') {
         this.stats.fusions++;
@@ -473,11 +496,12 @@ export class Game {
   /** live price: follows the quick-summon cost so the market never undercuts the summon economy */
   marketCost(it: MarketItem): number {
     if (it.col === 'J') return Math.round(this.jokerCost() * 0.6);
-    const kind = isPrimary(it.col) ? 1 : isSecondary(it.col) ? 1.8 : isSupport(it.col) ? 1.8 : 1;
+    const kind = isPrimary(it.col) ? 1 : isSecondary(it.col) ? 1.8 : isSupport(it.col) ? 1.8 : isHidden(it.col) ? 2.2 : 1;
     const tier = [1, 2.1, 4.4, 9, 18][Math.max(0, Math.min(4, it.tier - 1))];
     return Math.round(this.summonCost() * kind * tier * (it.rare ? 1.1 : 1));
   }
   private marketPick(w: number): MarketItem {
+    if (this.hidden.length && w >= 3 && this.rng() < HIDDEN_MARKET) return { col: this.hidden[Math.floor(this.rng() * this.hidden.length)], tier: 1, rare: false };
     const r = this.rng();
     if (r < (w >= 2 ? 0.26 : 0.14)) return { col: SUPPORTS[Math.floor(this.rng() * 3)], tier: 1, rare: false };
     const sec = w >= 5 && this.rng() < Math.min(0.4, 0.1 + 0.012 * w);
@@ -615,6 +639,7 @@ export class Game {
     this.waveAff = this.nextAff;
     this.next = [];
     this.leakedThisWave = false;
+    this.waveT = 0;
     // v1.2: tighter spawn gaps (0.5–0.9 s instead of 0.42–1.0 s from 15/len) so waves pour in
     this.spawnInt = Math.max(0.5, Math.min(0.9, 8 / this.queue.length));
     this.spawnT = 0;
@@ -655,6 +680,7 @@ export class Game {
       tint: null, tintAmt: 0, hitT: 0, acc: 0, accT: 0, accCol: 'R', accCrit: false, alive: true, phase: this.rng() * 6,
       pi: Math.min(pi, this.paths.length - 1), aff, shield: 0, shieldMax: 0, burnT: 0, burnDps: 0, bph: 0,
       accFx: 0, shownWeak: false, shownResist: false, lastWeak: false,
+      pulled: 0, pullStep: -1, hexT: 0, hexAmt: 0, midasT: 0, midasG: 0,
     };
     if (d.shield) { e.shield = e.shieldMax = Math.round(hp * d.shield); }
     if (e.boss) { this.bossAlive = true; this.events.push({ t: 'bossspawn' }); }
@@ -672,6 +698,7 @@ export class Game {
     amt *= (1 - e.armor * (1 - Math.min(1, shred * 2))) * (1 + shred * 0.6);
     const fb = this.lvl('frostbite');
     if (fb && (e.slowT > 0 || e.stunT > 0)) amt *= 1 + 0.15 * fb;
+    if (e.hexT > 0) amt *= 1 + e.hexAmt;
     const am = this.affMul(col, e.aff);
     amt *= am;
     const fx: 0 | 1 | 2 = am > 1 ? 1 : am < 1 ? 2 : 0;
@@ -731,6 +758,7 @@ export class Game {
     this.flushDmg(e);
     const g = Math.max(1, Math.round(e.gold * (1 + 0.2 * this.lvl('bounty'))));
     this.gold += g;
+    if (e.midasT > 0 && e.midasG > 0) { this.gold += e.midasG; this.stats.midasGold += e.midasG; this.events.push({ t: 'gold', v: e.midasG }); }
     this.stats.kills++;
     if (e.lastWeak) this.stats.weakKills++;
     this.events.push({ t: 'kill', x: e.x, y: e.y, col: e.tint || 'W', kind: e.kind, gold: g });
@@ -797,7 +825,8 @@ export class Game {
         case 'slow': if (target.alive) { target.slowT = Math.max(target.slowT, 1.2); target.slowAmt = Math.max(target.slowAmt, Math.min(0.75, 0.45 * p) * (target.boss ? 0.5 : 1)); } break;
         case 'stun': if (target.alive) target.stunT = Math.max(target.stunT, 0.4 * p * (target.boss ? 0.3 : 1)); break;
         case 'shred': if (target.alive) { target.shredT = Math.max(target.shredT, 1.2); target.shred = Math.max(target.shred, 0.3 * p); } break;
-        case 'pull': if (target.alive) target.s = Math.max(0.05, target.s - 0.3 * p * (target.boss ? 0.25 : 1)); break;
+        case 'pull': if (target.alive) this.pullBack(target, 0.3 * p); break;
+        case 'burn': if (target.alive) { target.burnT = Math.max(target.burnT, 1.5); target.burnDps = Math.max(target.burnDps, dmg * 0.15 * p); } break;
         case 'splash': {
           const r = 0.8;
           for (const o of this.inRange(target.x, target.y, r)) if (o !== target) this.damage(o, dmg * 0.5 * p, 'R', false);
@@ -844,7 +873,7 @@ export class Game {
         const dx = Math.cos(u.aim), dy = Math.sin(u.aim);
         const len = rng + 0.8;
         const x2 = ux + dx * len, y2 = uy + dy * len;
-        const slow = Math.min(0.75, 0.35 + 0.1 * this.lvl('riptide')), dur = 1.2 + 0.5 * this.lvl('riptide');
+        const slow = Math.min(0.75, 0.4 + 0.1 * this.lvl('riptide')), dur = 1.3 + 0.5 * this.lvl('riptide');
         for (const e of this.enemies) {
           if (!e.alive || e.s <= 0) continue;
           const t = Math.max(0, Math.min(1, ((e.x - ux) * dx + (e.y - uy) * dy) / len));
@@ -882,11 +911,14 @@ export class Game {
         hit.forEach((e, i) => {
           const m = Math.pow(decay, i) * mul;
           if (col === 'O') {
+            // v1.6: fire multi-hit — every blast also sets its foes burning (no stun any more)
             const r = 0.75;
-            const stun = 0.3 + 0.2 * this.lvl('magma');
+            const mg = this.lvl('magma');
             for (const o of this.inRange(e.x, e.y, r)) {
-              this.damage(o, dmg * m * (o === e ? 1 : 0.5), 'O', o === e);
-              o.stunT = Math.max(o.stunT, o.boss ? stun * 0.3 : stun);
+              const d = dmg * m * (o === e ? 1 : 0.5);
+              this.damage(o, d, 'O', o === e);
+              o.burnT = Math.max(o.burnT, 2 + 0.6 * mg);
+              o.burnDps = Math.max(o.burnDps, d * (0.16 + 0.05 * mg));
             }
             this.events.push({ t: 'boom', x: e.x, y: e.y, r, col: 'O' });
           } else this.damage(e, dmg * m, 'Y');
@@ -902,8 +934,50 @@ export class Game {
       case 'P': {
         const r = 1.05 * (1 + 0.3 * this.lvl('horizon'));
         const t = 1.7 + 0.5 * this.lvl('horizon');
-        this.pools.push({ x: target.x, y: target.y, r, t, t0: t, dps: dmg, col: 'P', shred: 0, pull: 1.3 });
+        this.pools.push({ x: target.x, y: target.y, r, t, t0: t, dps: dmg, col: 'P', shred: 0, pull: 0.5 });
         this.events.push({ t: 'pool', x: target.x, y: target.y, r, col: 'P' });
+        break;
+      }
+      // ---- v1.6 hidden towers ----
+      case 'Z': { // Midas: a gold bolt; a marked foe that dies within 1.5 s pays +1 gold per tier
+        target.midasT = 1.5; target.midasG = Math.max(target.midasG, u.tier);
+        this.damage(target, dmg, 'Z');
+        this.events.push({ t: 'chain', pts: [[ux, uy - 0.25], [target.x, target.y]], col: 'Z' });
+        break;
+      }
+      case 'Q': { // Hexer: hexes every foe around the target, they take +12% (+3%/tier) damage for 2.5 s
+        const r = 1.0, amt = 0.12 + 0.03 * u.tier;
+        for (const o of this.inRange(target.x, target.y, r)) {
+          o.hexT = 2.5; o.hexAmt = Math.max(o.hexT > 0 ? o.hexAmt : 0, amt);
+          this.damage(o, o === target ? dmg : dmg * 0.5, 'Q', o === target);
+        }
+        this.events.push({ t: 'boom', x: target.x, y: target.y, r, col: 'Q' });
+        break;
+      }
+      case 'U': { // Sunlance: a long piercing lance at the toughest foe in range, +35% against bosses
+        let tough = target;
+        for (const e of cand) if (e.maxHp > tough.maxHp) tough = e;
+        u.aim = Math.atan2(tough.y - uy, tough.x - ux);
+        const dx = Math.cos(u.aim), dy = Math.sin(u.aim), len = rng + 1;
+        for (const e of this.enemies) {
+          if (!e.alive || e.s <= 0) continue;
+          const tt = Math.max(0, Math.min(1, ((e.x - ux) * dx + (e.y - uy) * dy) / len));
+          if (Math.hypot(e.x - (ux + dx * len * tt), e.y - (uy + dy * len * tt)) < 0.3 + e.size * 0.5) this.damage(e, dmg * (e.boss ? 1.35 : 1), 'U');
+        }
+        this.events.push({ t: 'beam', x1: ux, y1: uy, x2: ux + dx * len, y2: uy + dy * len, w: 0.14 + 0.03 * u.tier });
+        target = tough;
+        break;
+      }
+      case 'T': { // Chrono: a time-stop pulse — every foe in range freezes 0.6 s (bosses 0.18 s)
+        for (const e of cand) {
+          e.stunT = Math.max(e.stunT, (e.boss ? 0.18 : 0.6) + 0.05 * u.tier);
+          this.damage(e, dmg, 'T', false);
+        }
+        this.events.push({ t: 'boom', x: ux, y: uy, r: rng, col: 'T' });
+        break;
+      }
+      case 'N': { // Nova: a growing star bolt, +5% per wave on the board (max +60%)
+        this.projs.push({ x: ux, y: uy - 0.2, tx: target.x, ty: target.y, target: target.id, speed: 10, dmg: dmg * (1 + 0.05 * Math.min(12, u.waves || 0)), radius: 0.35, col: 'N', alive: true, tint: this.curTint });
         break;
       }
       case 'K': {
@@ -937,8 +1011,32 @@ export class Game {
       if (this.over || this.pendingSkill) break;
     }
   }
+  /** v1.6 Purple: pull a foe back by up to `d`, scaled down as its lifetime pull budget runs out */
+  pullBack(e: Enemy, d: number) {
+    const cap = e.boss ? PULL_CAP_BOSS : PULL_CAP;
+    const left = Math.max(0, cap - e.pulled);
+    const k = left / cap;                    // the more it has been pulled, the weaker the next pull
+    const mv = Math.min(left, d * k, e.s - 0.05);
+    if (mv <= 0) return;
+    e.s -= mv; e.pulled += mv;
+  }
+  waveLimit(n = this.wave) { return this.isBossWave(n) ? BOSS_WAVE_LIMIT : WAVE_LIMIT; }
+  /** seconds left before the next wave is forced in (null outside a wave) */
+  waveTimeLeft(): number | null { return this.phase === 'break' || this.wave < 1 ? null : Math.max(0, this.waveLimit() - this.waveT); }
+  /** v1.6: time is up — the next wave starts while this one's foes are still on the board */
+  forceNextWave() {
+    const n = this.wave;
+    if (this.isBossWave(n)) this.owedSkill = true;
+    this.timeouts++;
+    const leftKinds = this.queue.slice(), leftPlan = this.spawnPlan.slice();
+    this.events.push({ t: 'timeout', n });
+    this.startWave();
+    this.queue = leftKinds.concat(this.queue);
+    this.spawnPlan = leftPlan.concat(this.spawnPlan);
+  }
   step(dt: number) {
     this.time += dt;
+    this.stepN++;
     if (this.coreInvulnT > 0) this.coreInvulnT = Math.max(0, this.coreInvulnT - dt);
     // wave flow
     if (this.phase === 'break') {
@@ -946,6 +1044,7 @@ export class Game {
       if (this.phaseT <= 0) this.startWave();
     } else if (this.phase === 'spawn') {
       this.spawnT -= dt;
+      if (this.spawnT <= 0 && this.queue.length && this.enemies.length >= MAX_ALIVE && this.enemies.filter(e => e.alive).length >= MAX_ALIVE) this.spawnT = 0.25;
       if (this.spawnT <= 0 && this.queue.length) {
         this.queue.shift();
         const sp = this.spawnPlan.shift();
@@ -955,6 +1054,10 @@ export class Game {
       if (!this.queue.length) this.phase = 'clear';
     } else if (this.phase === 'clear') {
       if (!this.enemies.some(e => e.alive)) this.waveCleared();
+    }
+    if (this.phase === 'spawn' || this.phase === 'clear') {
+      this.waveT += dt;
+      if (this.waveT >= this.waveLimit()) this.forceNextWave();
     }
     // units
     for (let i = 0; i < this.grid.length; i++) {
@@ -982,6 +1085,11 @@ export class Game {
         const ig = this.lvl('ignite');
         for (const e of this.inRange(p.tx, p.ty, p.radius)) {
           const d = p.dmg * (t && e === t ? 1 : 0.75);
+          if (p.col === 'R') {
+            // v1.6: every fireball leaves a small burn that stacks a little (up to 3 hits' worth)
+            e.burnT = Math.max(e.burnT, 2);
+            e.burnDps = Math.min(e.burnDps + d * 0.05, Math.max(e.burnDps, d * 0.15));
+          }
           if (ig) { e.burnT = 3; e.burnDps = Math.max(e.burnDps, d * 0.2 * ig); }
           this.damage(e, d, p.col, true);
         }
@@ -1000,9 +1108,11 @@ export class Game {
         if (pl.col === 'G') {
           e.shredT = 1; e.shred = Math.max(e.shred, pl.shred);
           e.poisonT = Math.max(e.poisonT, 2); e.poisonDps = Math.max(e.poisonDps, pl.dps * 0.35);
-        } else if (pl.pull) {
+        } else if (pl.pull && e.pullStep !== this.stepN) {
+          // v1.6: overlapping wells do not stack (one pull per foe per step) and the pull fades with use
+          e.pullStep = this.stepN;
           e.pullT = 0.15;
-          e.s = Math.max(0.05, e.s - pl.pull * (e.boss ? 0.25 : 1) * dt);
+          this.pullBack(e, pl.pull * (e.boss ? 0.25 : 1) * dt);
         }
       }
     }
@@ -1016,12 +1126,14 @@ export class Game {
       if (e.poisonT > 0) { e.poisonT -= dt; this.damage(e, e.poisonDps * dt, 'G', false); if (!e.alive) continue; }
       if (e.burnT > 0) { e.burnT -= dt; this.damage(e, e.burnDps * dt, 'R', false); if (!e.alive) continue; if (e.burnT <= 0) e.burnDps = 0; }
       if (e.shredT > 0) e.shredT -= dt; else e.shred = 0;
+      if (e.hexT > 0) { e.hexT -= dt; if (e.hexT <= 0) e.hexAmt = 0; }
+      if (e.midasT > 0) { e.midasT -= dt; if (e.midasT <= 0) e.midasG = 0; }
       e.accT += dt;
       if (e.accT > 0.55) this.flushDmg(e);
       let v = e.speed;
       if (e.stunT > 0) { e.stunT -= dt; v = 0; }
       if (e.slowT > 0) { e.slowT -= dt; v *= 1 - e.slowAmt; } else e.slowAmt = 0;
-      if (e.pullT > 0) { e.pullT -= dt; v *= 0.3; }
+      if (e.pullT > 0) { e.pullT -= dt; v *= 0.55; }
       e.s += v * dt;
       const p = this.paths[e.pi];
       const [x, y] = posOn(p, e.s);
@@ -1073,6 +1185,7 @@ export class Game {
       this.events.push({ t: 'mint', idx: i, v: g });
     }
     this.gold += bonus;
+    for (const u of this.grid) if (u && u.col === 'N') u.waves = (u.waves || 0) + 1;
     if (!this.leakedThisWave && n >= 8) this.stats.noLeakWave = Math.max(this.stats.noLeakWave, n);
     this.events.push({ t: 'waveclear', n, bonus });
     this.phase = 'break';
@@ -1083,7 +1196,7 @@ export class Game {
     this.planWave(n + 1);
     this.rerollsUsed = 0;
     this.rollMarket();
-    if (this.isBossWave(n)) this.pendingSkill = true;
+    if (this.isBossWave(n) || this.owedSkill) { this.pendingSkill = true; this.owedSkill = false; }
     else if (n === 2 && this.meta.starter) { this.pendingSkill = true; this.pendingStarter = true; }
   }
 

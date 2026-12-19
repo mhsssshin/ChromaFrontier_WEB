@@ -90,9 +90,16 @@ function play(meta, seed, skill, map = 'ring') {
   const NOJ = process.env.NOJ, NOP = process.env.NOP, NOA = process.env.NOA;
   let income = 0, lastGold = g.gold;
   const eco = {};
+  // v1.6: boss fight length (spawn -> kill, game seconds) and forced waves (60 s limit)
+  const bossTimes = []; let bossT0 = -1;
   while (t < 3600) {
     const dt = 1 / 30;
     g.update(dt); t += dt; think -= dt;
+    for (const ev of g.events) {
+      if (ev.t === 'bossspawn') bossT0 = t;
+      else if (ev.t === 'bosskill' && bossT0 >= 0) { bossTimes.push(t - bossT0); bossT0 = -1; }
+    }
+    g.events.length = 0;
     if (g.gold > lastGold) income += g.gold - lastGold;
     lastGold = g.gold;
     for (const w of [10, 20, 25]) if (g.wave === w && !eco[w]) eco[w] = { bank: g.gold, income };
@@ -129,7 +136,8 @@ function play(meta, seed, skill, map = 'ring') {
     if (skill === 'good' && !NOJ && g.gold > g.jokerCost() + 2 * g.summonCost()) g.buyJoker();
   }
   return { wave: g.wave, min: +(t / 60).toFixed(1), kills: g.stats.kills, maxTier: g.stats.maxTier, shards: g.shardsEarned(), killer: g.killer(),
-    eco, buys: g.marketBuys, unlocks: g.unlocks, mint: g.stats.mintGold, lucky: g.stats.luckyMerges };
+    eco, buys: g.marketBuys, unlocks: g.unlocks, mint: g.stats.mintGold, lucky: g.stats.luckyMerges,
+    bossSec: bossTimes.length ? bossTimes.reduce((a, b) => a + b, 0) / bossTimes.length : 0, timeouts: g.timeouts || 0 };
 }
 
 const metas = {
@@ -157,7 +165,7 @@ for (const c of configs) {
     'past10%': pct(r => r.wave > 10), 'die20-40%': pct(r => r.wave >= 20 && r.wave <= 40),
     minutes: avg('min'), shards: avg('shards'),
     hist: `<10:${runs.filter(r => r.wave < 10).length} 10s:${runs.filter(r => r.wave >= 10 && r.wave < 20).length} 20s:${runs.filter(r => r.wave >= 20 && r.wave < 30).length} 30s:${runs.filter(r => r.wave >= 30 && r.wave < 40).length} 40+:${runs.filter(r => r.wave >= 40).length}`,
-    buys: avg('buys'), unlocks: avg('unlocks'), mint: avg('mint'), lucky: avg('lucky'),
+    buys: avg('buys'), unlocks: avg('unlocks'), mint: avg('mint'), lucky: avg('lucky'), bossSec: avg('bossSec'), timeouts: avg('timeouts'),
     'bank@10': ecoAvg(runs, 10, 'bank'), 'inc@10': ecoAvg(runs, 10, 'income'), 'bank@20': ecoAvg(runs, 20, 'bank'), 'inc@20': ecoAvg(runs, 20, 'income'),
     topKiller: Object.entries(killers).sort((a, b) => b[1] - a[1]).slice(0, 2).map(([k, v]) => `${k}(${v})`).join(' '),
   };

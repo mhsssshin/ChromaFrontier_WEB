@@ -1,6 +1,6 @@
 // Canvas 2D renderer: board, towers, enemies (greyscale -> tinted by hit color), effects, juice.
 import { Game, Ev, cellCenter, COLS, ROWS, WORLD_W, WORLD_H, PathInfo, posOn, Enemy } from './sim';
-import { Col, HEX, SPRITE, ENEMY, EnemyKind, ENEMY_KINDS, mergeResult, COMPLEMENT, Aff, isSupport, isAttacker, SUPPORT } from './data';
+import { Col, HEX, SPRITE, ENEMY, EnemyKind, ENEMY_KINDS, mergeResult, COMPLEMENT, Aff, isSupport, isAttacker, SUPPORT, isHidden } from './data';
 import { IMG, FX_ROWS, FX_SIZE, UNIT_W, UNIT_H, unitIndex } from './assets';
 
 interface Particle { x: number; y: number; vx: number; vy: number; life: number; max: number; col: string; size: number; g: number }
@@ -770,6 +770,20 @@ export class Renderer {
       }
       g.restore();
     }
+    if (isHidden(col)) {
+      // v1.6 hidden towers: procedural sigil plates (original art), same tier stars as everyone else
+      const bob = Math.sin(this.t * 3 + id) * size * 0.025;
+      if (hasted) { g.beginPath(); g.arc(x, y + size * 0.3, size * 0.32, 0, 7); g.strokeStyle = '#fffbe088'; g.lineWidth = 2; g.stroke(); }
+      if (this.winter) this.snowPile(x, y + size * 0.27, size * 0.24, size * 0.05);
+      drawHidden(g, col, tier, x, y + bob, size * (1 - kick * 0.06), this.t + id * 0.37);
+      if (flash > 0) {
+        g.globalAlpha = flash * 0.6; g.fillStyle = '#ffffff';
+        g.beginPath(); g.arc(x, y + bob, size * 0.36, 0, 7); g.fill(); g.globalAlpha = 1;
+      }
+      const ps = size * 0.15, total = tier * ps * 1.15;
+      for (let i = 0; i < tier; i++) star(g, x - total / 2 + ps * 0.575 + i * ps * 1.15, y + size * 0.37, ps * 0.6, tier >= 5 ? '#ff7ad9' : '#ffd84a');
+      return;
+    }
     if (isSupport(col)) {
       const bob = Math.sin(this.t * 3 + id) * size * 0.02;
       if (hasted) { g.beginPath(); g.arc(x, y + size * 0.3, size * 0.32, 0, 7); g.strokeStyle = '#fffbe088'; g.lineWidth = 2; g.stroke(); }
@@ -1169,6 +1183,69 @@ export function supportIconURL(col: Col, size = 96): string {
   const c = document.createElement('canvas'); c.width = c.height = size;
   drawSupport(c.getContext('2d')!, col, 2, size / 2, size * 0.55, size * 1.15, 0.3);
   return (supIconCache[k] = c.toDataURL());
+}
+
+// ---------------- v1.6 hidden towers (procedural, original art) ----------------
+/** Midas coin · Hexer eye sigil · Sunlance sun · Chrono hourglass · Nova star — on a round crystal plate */
+export function drawHidden(g: CanvasRenderingContext2D, col: Col, tier: number, x: number, y: number, size: number, t: number) {
+  const s = size * (0.7 + 0.04 * tier);
+  const c = HEX[col];
+  g.save();
+  g.translate(x, y - s * 0.08);
+  const rg = g.createRadialGradient(0, 0, 0, 0, 0, s * 0.62);
+  rg.addColorStop(0, hexA(c, 0.5 + 0.15 * Math.sin(t * 3))); rg.addColorStop(1, hexA(c, 0));
+  g.fillStyle = rg; g.beginPath(); g.arc(0, 0, s * 0.62, 0, 7); g.fill();
+  // crystal plate
+  const pg = g.createLinearGradient(0, -s * 0.42, 0, s * 0.42);
+  pg.addColorStop(0, '#3a2f6e'); pg.addColorStop(1, '#17123a');
+  g.beginPath(); g.arc(0, 0, s * 0.4, 0, 7); g.fillStyle = pg; g.fill();
+  g.lineWidth = Math.max(2, s * 0.06); g.strokeStyle = c; g.stroke();
+  // rotating rune ring
+  g.save(); g.rotate(t * 0.8);
+  g.setLineDash([s * 0.07, s * 0.06]); g.lineWidth = Math.max(1, s * 0.025); g.strokeStyle = hexA(c, 0.8);
+  g.beginPath(); g.arc(0, 0, s * 0.47, 0, 7); g.stroke(); g.setLineDash([]);
+  g.restore();
+  g.lineJoin = 'round'; g.lineCap = 'round';
+  g.fillStyle = c; g.strokeStyle = c; g.lineWidth = Math.max(1.5, s * 0.05);
+  if (col === 'Z') {
+    g.beginPath(); g.arc(0, 0, s * 0.22, 0, 7); g.fillStyle = '#ffd95a'; g.fill();
+    g.lineWidth = Math.max(1, s * 0.03); g.strokeStyle = '#a8740a'; g.stroke();
+    g.beginPath(); g.arc(0, 0, s * 0.14, 0, 7); g.stroke();
+    g.fillStyle = '#a8740a'; g.fillRect(-s * 0.025, -s * 0.11, s * 0.05, s * 0.22);
+  } else if (col === 'Q') {
+    g.beginPath();
+    for (let i = 0; i < 6; i++) { const a = i * Math.PI / 3 + t * 0.4; g.lineTo(Math.cos(a) * s * 0.25, Math.sin(a) * s * 0.25); }
+    g.closePath(); g.stroke();
+    g.beginPath(); g.ellipse(0, 0, s * 0.17, s * 0.09, 0, 0, 7); g.fillStyle = '#ffd0e6'; g.fill();
+    g.beginPath(); g.arc(0, 0, s * 0.06, 0, 7); g.fillStyle = '#7a1048'; g.fill();
+  } else if (col === 'U') {
+    g.save(); g.rotate(t * 0.5);
+    for (let i = 0; i < 8; i++) { const a = i * Math.PI / 4; g.beginPath(); g.moveTo(Math.cos(a) * s * 0.18, Math.sin(a) * s * 0.18); g.lineTo(Math.cos(a) * s * 0.3, Math.sin(a) * s * 0.3); g.stroke(); }
+    g.restore();
+    g.beginPath(); g.arc(0, 0, s * 0.14, 0, 7); g.fillStyle = '#fff3c4'; g.fill();
+  } else if (col === 'T') {
+    g.beginPath(); g.moveTo(-s * 0.15, -s * 0.24); g.lineTo(s * 0.15, -s * 0.24); g.lineTo(-s * 0.15, s * 0.24); g.lineTo(s * 0.15, s * 0.24); g.closePath(); g.stroke();
+    const k = (t * 0.4) % 1;
+    g.fillStyle = '#c9fff4';
+    g.beginPath(); g.moveTo(-s * 0.1 * (1 - k), -s * 0.2 + s * 0.18 * k); g.lineTo(s * 0.1 * (1 - k), -s * 0.2 + s * 0.18 * k); g.lineTo(0, 0); g.closePath(); g.fill();
+    g.beginPath(); g.moveTo(-s * 0.12 * k, s * 0.22); g.lineTo(s * 0.12 * k, s * 0.22); g.lineTo(0, s * 0.22 - s * 0.16 * k); g.closePath(); g.fill();
+  } else if (col === 'N') {
+    const r1 = s * 0.27, r2 = s * 0.08;
+    g.save(); g.rotate(t * 0.6);
+    g.beginPath();
+    for (let i = 0; i < 8; i++) { const a = i * Math.PI / 4, r = i % 2 ? r2 : r1; g.lineTo(Math.cos(a) * r, Math.sin(a) * r); }
+    g.closePath(); g.fillStyle = '#e4ddff'; g.fill(); g.stroke();
+    g.restore();
+  }
+  g.restore();
+}
+const hidIconCache: Record<string, string> = {};
+export function hiddenIconURL(col: Col, size = 96): string {
+  const k = col + size;
+  if (hidIconCache[k]) return hidIconCache[k];
+  const c = document.createElement('canvas'); c.width = c.height = size;
+  drawHidden(c.getContext('2d')!, col, 2, size / 2, size * 0.55, size * 1.15, 0.3);
+  return (hidIconCache[k] = c.toDataURL());
 }
 
 // ---------------- helpers ----------------

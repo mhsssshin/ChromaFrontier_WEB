@@ -1,7 +1,8 @@
 // Static game data: colors, towers, enemies, recipes, skill cards, meta upgrades.
 
 // v1.3: A / L / M are the Iron Grid support modules (Chroma Amplifier, Spectrum Relay, Chroma Mint).
-export type Col = 'R' | 'B' | 'Y' | 'O' | 'G' | 'P' | 'W' | 'K' | 'J' | 'A' | 'L' | 'M';
+// v1.6: Z / Q / U / T / N are the hidden towers (unlocked with shards, 3 picked per run).
+export type Col = 'R' | 'B' | 'Y' | 'O' | 'G' | 'P' | 'W' | 'K' | 'J' | 'A' | 'L' | 'M' | 'Z' | 'Q' | 'U' | 'T' | 'N';
 export const PRIMARY: Col[] = ['R', 'B', 'Y'];
 export const SECONDARY: Col[] = ['O', 'G', 'P'];
 export const ULTIMATE: Col[] = ['W', 'K'];
@@ -11,11 +12,13 @@ export const MAX_TIER = 5;
 export const HEX: Record<Col, string> = {
   R: '#ff4b4b', B: '#3c8cff', Y: '#ffd23c', O: '#ff9630', G: '#36d36a', P: '#a65cff',
   W: '#f2f6ff', K: '#5a2a8c', J: '#ff7ad9', A: '#ff8a3c', L: '#5ff0ff', M: '#ffd84a',
+  Z: '#ffc531', Q: '#ff5fa8', U: '#ffe9a6', T: '#6fe3cf', N: '#9b8cff',
 };
 /** sprite key in units atlas */
 export const SPRITE: Record<Col, string> = {
   R: 'red', B: 'blue', Y: 'yellow', O: 'orange', G: 'green', P: 'purple', W: 'white', K: 'black', J: 'white',
   A: 'white', L: 'white', M: 'white', // supports are drawn procedurally (see render.ts drawSupport)
+  Z: 'white', Q: 'white', U: 'white', T: 'white', N: 'white', // hidden towers: render.ts drawHidden
 };
 export const UNIT_ORDER = ['red', 'blue', 'yellow', 'orange', 'green', 'purple', 'white', 'black', 'grey'];
 
@@ -23,11 +26,13 @@ export function isPrimary(c: Col) { return c === 'R' || c === 'B' || c === 'Y'; 
 export function isSecondary(c: Col) { return c === 'O' || c === 'G' || c === 'P'; }
 export function isUltimate(c: Col) { return c === 'W' || c === 'K'; }
 export function isSupport(c: Col) { return c === 'A' || c === 'L' || c === 'M'; }
+export function isHidden(c: Col) { return c === 'Z' || c === 'Q' || c === 'U' || c === 'T' || c === 'N'; }
 /** towers that shoot (everything except the Joker and the support modules) */
 export function isAttacker(c: Col) { return c !== 'J' && !isSupport(c); }
 /** element tags a Spectrum Relay can copy (1 hop, attack towers R/B/Y/O/G/P only) */
-export type Elem = 'splash' | 'slow' | 'chain' | 'stun' | 'shred' | 'pull';
-export const ELEM: Partial<Record<Col, Elem>> = { R: 'splash', B: 'slow', Y: 'chain', O: 'stun', G: 'shred', P: 'pull' };
+export type Elem = 'splash' | 'slow' | 'chain' | 'stun' | 'shred' | 'pull' | 'burn';
+// v1.6 color roles: Orange is fire multi-hit (blasts + burn), no longer a stun tower
+export const ELEM: Partial<Record<Col, Elem>> = { R: 'splash', B: 'slow', Y: 'chain', O: 'burn', G: 'shred', P: 'pull' };
 
 /** components of a color (for prism rules) */
 export const PARTS: Partial<Record<Col, Col[]>> = { O: ['R', 'Y'], G: ['B', 'Y'], P: ['R', 'B'] };
@@ -56,14 +61,14 @@ export function mergeResult(a: Col, at: number, b: Col, bt: number): MergeResult
     const c = a === 'J' ? b : a;
     const t = a === 'J' ? bt : at;
     if (t < MAX_TIER) return { col: c, tier: t + 1, kind: 'joker' };
-    if (isSupport(c)) return null;
+    if (isSupport(c) || isHidden(c)) return null;
     if (isPrimary(c)) return { col: 'W', tier: MAX_TIER, kind: 'prism' };
     if (isSecondary(c)) return { col: 'K', tier: MAX_TIER, kind: 'prism' };
     return null;
   }
   if (at !== bt) return null;
-  // support modules only merge with the same module of the same tier (★1 -> ★5)
-  if (isSupport(a) || isSupport(b)) return a === b && at < MAX_TIER ? { col: a, tier: at + 1, kind: 'tier' } : null;
+  // support modules and hidden towers only merge with the same kind of the same tier (★1 -> ★5)
+  if (isSupport(a) || isSupport(b) || isHidden(a) || isHidden(b)) return a === b && at < MAX_TIER ? { col: a, tier: at + 1, kind: 'tier' } : null;
   if (a === b) {
     if (at < MAX_TIER) return { col: a, tier: at + 1, kind: 'tier' };
     // two max-tier towers collapse into an ultimate
@@ -79,20 +84,41 @@ export function mergeResult(a: Col, at: number, b: Col, bt: number): MergeResult
 export interface TowerDef {
   dmg: number; interval: number; range: number;
 }
+// v1.6 color roles: R area fire + stacking burn · B piercing slow (no knockback) · Y multi chain + shield
+// shatter · O fire multi-hit (blasts + burn) · G armor break + acid pool · P a weakened gravity well
 export const TOWER: Record<Col, TowerDef> = {
-  R: { dmg: 11, interval: 1.0, range: 3.2 },   // fireball, 3x3 splash
+  R: { dmg: 11, interval: 1.0, range: 3.2 },   // fireball, 3x3 splash, small stacking burn
   B: { dmg: 7, interval: 0.8, range: 3.6 },    // piercing beam + slow
-  Y: { dmg: 7, interval: 0.75, range: 3.3 },   // chain x4
-  O: { dmg: 24, interval: 0.95, range: 3.4 },  // chain + mini explosions + stun
+  Y: { dmg: 7, interval: 0.75, range: 3.3 },   // chain x4, shatters shields 3x
+  O: { dmg: 24, interval: 0.95, range: 3.4 },  // chain of fire blasts + burn
   G: { dmg: 22, interval: 1.5, range: 3.4 },   // acid pool (dps), armor shred, spreads
-  P: { dmg: 20, interval: 2.3, range: 3.4 },   // gravity well (dps), pull back
+  P: { dmg: 20, interval: 2.3, range: 3.4 },   // gravity well (dps), gentle capped pull
   W: { dmg: 26, interval: 2.4, range: 99 },    // map-wide laser + adjacent haste aura
   K: { dmg: 70, interval: 1.15, range: 3.8 },  // execute / % boss damage
   J: { dmg: 0, interval: 9, range: 0 },
   A: { dmg: 0, interval: 9, range: 0 },
   L: { dmg: 0, interval: 9, range: 0 },
   M: { dmg: 0, interval: 9, range: 0 },
+  // v1.6 hidden towers: own gimmicks, no affinity bonus, merge only with themselves
+  Z: { dmg: 14, interval: 0.9, range: 3.4 },   // Midas: marked foes pay extra gold when they die
+  Q: { dmg: 9, interval: 1.3, range: 3.2 },    // Hexer: area hex, foes take more damage
+  U: { dmg: 34, interval: 1.6, range: 4.3 },   // Sunlance: long pierce at the toughest foe, +35% vs bosses
+  T: { dmg: 12, interval: 3.0, range: 2.6 },   // Chrono: time-stop pulse around it
+  N: { dmg: 16, interval: 1.0, range: 3.4 },   // Nova: +5% damage per wave it survives (max +60%)
 };
+/** v1.6 hidden towers: shard price for the permanent unlock (shop order) */
+export interface HiddenDef { col: Col; id: string; cost: number }
+export const HIDDEN: HiddenDef[] = [
+  { col: 'Z', id: 'midas', cost: 120 },
+  { col: 'Q', id: 'hexer', cost: 150 },
+  { col: 'U', id: 'sunlance', cost: 180 },
+  { col: 'T', id: 'chrono', cost: 220 },
+  { col: 'N', id: 'nova', cost: 260 },
+];
+export const HIDDEN_DECK = 3;
+/** chance that a summon / a regular market slot is one of the run's hidden towers */
+export const HIDDEN_SUMMON = 0.07;
+export const HIDDEN_MARKET = 0.1;
 
 // ---------- v1.3 Iron Grid: support modules (adjacent 4-way conduit synergies) ----------
 export interface SupportDef { id: string; code: 'AMP' | 'REL' | 'MNT'; tiers: number[] }
@@ -128,9 +154,10 @@ export const ENEMY: Record<EnemyKind, EnemyDef> = {
   splitter: { hp: 1.5, speed: 1.2, armor: 0, core: 2, size: 0.4, gold: 2 },
   mini: { hp: 0.4, speed: 2.0, armor: 0, core: 1, size: 0.23, gold: 0 },
   // bosses (one every 5th wave, rotating): see Game.bossTick for their phases
-  king: { hp: 34, speed: 0.6, armor: 0.2, core: 12, size: 0.7, gold: 30, boss: true },
-  shifter: { hp: 30, speed: 0.62, armor: 0.1, core: 12, size: 0.66, gold: 34, boss: true },
-  bulwark: { hp: 20, speed: 0.55, armor: 0.3, core: 14, size: 0.72, gold: 38, boss: true, shield: 0.35 },
+  // v1.6: boss HP -22% (34 / 30 / 20 -> 26.5 / 23.4 / 15.6) for ~1 minute boss fights
+  king: { hp: 26.5, speed: 0.6, armor: 0.2, core: 12, size: 0.7, gold: 30, boss: true },
+  shifter: { hp: 23.4, speed: 0.62, armor: 0.1, core: 12, size: 0.66, gold: 34, boss: true },
+  bulwark: { hp: 15.6, speed: 0.55, armor: 0.3, core: 14, size: 0.72, gold: 38, boss: true, shield: 0.35 },
 };
 export const BOSS_CYCLE: EnemyKind[] = ['king', 'shifter', 'bulwark'];
 

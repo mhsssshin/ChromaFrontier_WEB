@@ -5,7 +5,7 @@ A web merge-defense game built for **CrazyGames**: summon primary-color elementa
 It is a web reimagining of the original *Chroma Frontier* (R/B/Y element identity, 2nd-color fusion, white/black ultimates). It uses that project's own art and the OFL-licensed Jua font.
 
 - Plain TypeScript + Canvas 2D, bundled with Vite. No game framework.
-- **Build: 10 files, ~694 KB** (zip ~552 KB). Initial download is far below the 20 MB mobile limit.
+- **Build: 10 files, ~713 KB** (zip ~561 KB). Initial download is far below the 20 MB mobile limit.
 - CrazyGames **HTML5 SDK v3**: loading/gameplay events, happytime, midgame + rewarded ads, Data-module saves, `muteAudio` setting, locale.
 - Desktop + mobile, landscape + portrait, mouse/touch/keyboard, inside an iframe.
 
@@ -14,6 +14,36 @@ It is a web reimagining of the original *Chroma Frontier* (R/B/Y element identit
 | ![](docs/screens/desktop_gameplay_crests.jpg) | ![](docs/screens/desktop_skill_pick.jpg) | ![](docs/screens/mobile_portrait_390x844.jpg) |
 | **Maps + Daily Challenge** | **Chroma Shifter boss** | **Game over: cause, missions, unlocks** |
 | ![](docs/screens/desktop_maps_daily.jpg) | ![](docs/screens/desktop_boss_shifter.jpg) | ![](docs/screens/mobile_game_over.jpg) |
+
+## v1.6.0 (boss tempo, color roles, 60 s wave clock, mode switch, hidden towers)
+
+- **Boss HP −22%**: `king 34 → 26.5`, `shifter 30 → 23.4`, `bulwark 20 → 15.6` (shield 35% kept). Balance bots (`npm run balance`, 12 seeds): average boss fight (spawn → kill) went from 25–41 s to 8–23 s depending on meta and skill. The good bot still dies between waves 20 and 40 in 92–100% of runs.
+- **Purple nerf**: well pull `1.3 → 0.5`. Each foe has a lifetime pull budget (1.6 tiles, bosses 0.5), and each pull is weaker the more of it is used. Overlapping wells pull a foe only once per step, and the slow while pulled is `×0.55` (was `×0.3`). The relay pull uses the same budget.
+- **Color roles**:
+  - **R**: area fire plus a small burn that stacks up to 15% of a hit.
+  - **B**: piercing slow specialist, slow 40%/1.3 s base, no knockback.
+  - **Y**: 4-chain, shatters shields ×3.
+  - **O**: chain of fire blasts that set every foe hit burning. **It no longer stuns**; the Magma card lengthens the burn.
+  - **G**: armor shred plus acid pool.
+  - **P**: the weakened gravity well.
+- **60 s wave clock**: a wave that is not cleared within 60 s (boss waves 78 s) starts the next wave on top, with the foes still on the board (classic TD).
+  - The HUD shows a `⏱` countdown from 30 s left, red from 10.
+  - A boss wave that runs out of time still pays its skill pick at the next clear.
+  - Spawns wait while 90 foes are alive, to keep 60 fps.
+- **Modes**:
+  - The first load still drops straight into play.
+  - After wave 1, a one-time toast points at the new HUD **mode badge** (current map / Daily, from wave 2). Tapping the badge opens the pause sheet.
+  - The pause sheet's top line shows the mode being played and chips for the Daily and the other maps.
+  - **Give up · pick mode/map** shows the shards earned so far, banks them (plus missions and best wave), and opens the map sheet. Its Back button replays the same mode.
+- **Hidden towers**: five new towers (procedural sigil art), bought once with shards in the Upgrades sheet:
+  - **Midas** (120💎): foes it marks pay +1 gold per tier when they die.
+  - **Hexer** (150💎): area hex, foes take +12–27% damage.
+  - **Sunlance** (180💎): long lance at the toughest foe, +35% vs bosses.
+  - **Chrono** (220💎): time-stop pulse around it, short on bosses.
+  - **Nova** (260💎): +5% damage per wave it survives, up to +60%.
+- **Hidden tower deck**: each run takes a **deck of 3**, picked in the map sheet. With 3 or fewer owned, all of them are equipped; a missing pick is topped up in shop order and kept for quick starts.
+- **Hidden towers in play**: they show up in summons (7%) and in regular market slots from wave 3 (10%). They merge only with the same tower, or with a Joker. They are not part of the Daily Challenge, so the shared seed stays fair.
+- **Save**: still v4. Adds `hidden: { owned, deck }`: only known ids, no duplicates, the deck only holds owned towers, at most 3.
 
 ## v1.5.1 (holiday event: winter skin + 5-day holiday streak)
 
@@ -110,7 +140,7 @@ It is a web reimagining of the original *Chroma Frontier* (R/B/Y element identit
 ```bash
 npm install
 npm run dev          # http://localhost:5173  (real SDK runs in "local" mode on localhost)
-npm run build        # typecheck -> dist/ -> release/chroma-frontier-web-v1.5.1.zip
+npm run build        # typecheck -> dist/ -> release/chroma-frontier-web-v1.6.0.zip
 npm test             # headless Playwright QA against dist/ (needs `npx playwright install chromium`)
 npm run balance      # bots play the real simulation (casual + reasonable), prints the wave distribution per meta level/map
 ```
@@ -188,7 +218,7 @@ Technical (verified, see `tests/QA_CHECKLIST.md`):
 - [x] Pause on tab hide / blur, plus an iOS `AudioContext.resume()` on `touchend`.
 
 What **you** need to do in the [Developer Portal](https://developer.crazygames.com/):
-1. Create the game → upload `release/chroma-frontier-web-v1.5.1.zip` as **HTML5** (index.html at the zip root) or the single-file build `release/chroma-frontier-single.html` (built with `python3 scripts/bundle_single.py dist`).
+1. Create the game → upload `release/chroma-frontier-web-v1.6.0.zip` as **HTML5** (index.html at the zip root) or the single-file build `release/chroma-frontier-single.html` (built with `python3 scripts/bundle_single.py dist`).
 2. Settings: orientation **both**, mobile **yes**; **Progress save: "Yes, using the Data module"**.
 3. Paste the description/controls/tags from `store_assets/listing.md`; upload the 3 covers (1920×1080, 800×1200, 800×800) and the 2 preview videos (`preview_landscape_1920x1080.mp4`, `preview_portrait_1080x1620.mp4`).
 4. Record 2 preview videos (15–20 s, no sound, no cursor): landscape 1080p 16:9 and portrait 1080p 2:3. Tip: play at 1.5x, show a merge → fusion → boss kill → skill pick.

@@ -1,5 +1,5 @@
 import { SDK } from './sdk';
-import { BLUEPRINTS, BP_MAX } from './data';
+import { BLUEPRINTS, BP_MAX, HIDDEN, HIDDEN_DECK } from './data';
 
 // Same key as v1.0 so existing progress (on CrazyGames: SDK.data, synced to the account) is kept;
 // the version field drives the migration.
@@ -38,7 +38,10 @@ export interface SaveData {
   quests: QuestState;
   // v4, optional since game v1.5.1: holiday event days (UTC) + the one-time 5-day reward
   holiday: HolidayState;
+  // v4, optional since game v1.6: hidden towers bought with shards + the 3 picked for the next runs
+  hidden: HiddenState;
 }
+export interface HiddenState { owned: string[]; deck: string[] }
 export interface HolidayState { days: string[]; claimed: boolean }
 export function defaultQuests(): QuestState {
   return { day: '', prog: { daily: 0, fuse: 0, wave: 0 }, claimed: [], streak: 0, lastFull: '', tickets: 1 };
@@ -56,6 +59,7 @@ export function defaultSave(): SaveData {
     blueprints: defaultBlueprints(),
     quests: defaultQuests(),
     holiday: { days: [], claimed: false },
+    hidden: { owned: [], deck: [] },
   };
 }
 
@@ -83,6 +87,14 @@ export function migrate(d: Record<string, unknown> | null): SaveData {
   };
   if (typeof out.settings.autoWave !== 'boolean') out.settings.autoWave = true;
   if (typeof out.settings.holidaySkin !== 'boolean') out.settings.holidaySkin = true;
+  // v1.6 (still save v4): hidden towers — known ids only, no duplicates, the deck only holds owned ones (max 3)
+  const hs = d.hidden as Partial<HiddenState> | undefined;
+  if (hs && typeof hs === 'object') {
+    const known = new Set(HIDDEN.map(h => h.col as string));
+    const clean = (a: unknown) => Array.isArray(a) ? [...new Set(a.filter((x): x is string => typeof x === 'string' && known.has(x)))] : [];
+    const owned = clean(hs.owned);
+    out.hidden = { owned, deck: clean(hs.deck).filter(x => owned.includes(x)).slice(0, HIDDEN_DECK) };
+  }
   // v1.5.1 (still save v4): holiday days are YYYY-MM-DD, unique, sorted; claimed must be a real boolean
   const hd = d.holiday as Partial<HolidayState> | undefined;
   if (hd && typeof hd === 'object') {

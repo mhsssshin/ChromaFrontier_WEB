@@ -376,3 +376,30 @@ body.kb .brk .intel .ix:not(.next) { display: none; }
 .holidaybox .hdots { display: inline-flex; gap: 0.25em; }
 .holidaybox .hd { width: 0.75em; height: 0.75em; border-radius: 50%; background: #ffffff22; border: 1px solid #ffffff44; }
 .holidaybox .hd.on { background: radial-gradient(circle at 35% 35%, #ff8a9a, #e8344a); border-color: #fff8; box-shadow: 0 0 0.4em #e8344a88; }
+
+/* v1.6 wave clock, mode badge, give up, hidden towers */
+.wtimer { font-size: 0.8em; color: #ffd9a0; font-variant-numeric: tabular-nums; }
+.wtimer.low { color: #ff6d7f; animation: wtl .5s infinite alternate; }
+@keyframes wtl { to { opacity: 0.55; } }
+.pill.mode { cursor: pointer; font: inherit; color: #fff; font-size: 0.95em; gap: 0.25em; max-width: 9em; overflow: hidden; }
+.pill.mode .ml { overflow: hidden; text-overflow: ellipsis; }
+.pill.mode.pulse { animation: pulse 1s infinite; border-color: #ffd84a; }
+.port .pill.mode { padding: 0.15em 0.32em; border-width: 1.5px; font-size: 0.85em; }
+.port .pill.mode .ml { display: none; }
+.port .wtimer { position: absolute; top: -0.9em; right: -0.2em; background: #0d0b1fee; border-radius: 1em; padding: 0 0.3em; font-size: 0.7em; }
+.modeline { margin: 0.4em 0; text-align: center; }
+.modechips { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.35em; margin-top: 0.3em; }
+.chip { font: inherit; font-size: 0.85em; color: #fff; background: #ffffff14; border: 1.5px solid #ffffff33; border-radius: 999px; padding: 0.2em 0.7em; cursor: pointer; }
+.chip.daily { border-color: #ffd84a; }
+.chip.off { opacity: 0.55; cursor: default; }
+.btn.giveup { margin-top: 0.5em; background: #3a2238; border-color: #ff7aa055; }
+.hidhead { margin: 0.8em 0 0.1em; color: #c9b8ff; }
+.hicon { width: 2.4em; height: 2.4em; }
+.upg.hid .nm .note { font-size: 0.75em; }
+.deckrow { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 0.35em; margin: 0.2em 0 0.5em; }
+.deckrow .dnote { width: 100%; text-align: center; font-size: 0.72em; }
+.deckgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(7.5em, 1fr)); gap: 0.45em; margin: 0.5em 0; }
+.deckcard { font: inherit; color: #fff; display: flex; flex-direction: column; align-items: center; gap: 0.15em; padding: 0.45em; background: #ffffff0f; border: 2px solid #ffffff22; border-radius: 0.8em; cursor: pointer; }
+.deckcard img { width: 3em; height: 3em; }
+.deckcard .note { font-size: 0.7em; }
+.deckcard.on { border-color: #ffd84a; background: #ffd84a1c; box-shadow: 0 0 10px #ffd84a55; }

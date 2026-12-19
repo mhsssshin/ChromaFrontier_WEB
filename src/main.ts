@@ -6,11 +6,12 @@ import { save, loadSave, writeSave } from './save';
 import { t, tf, setLang, getLang, Lang } from './i18n';
 import { Leaderboard, browserLbHost, modeFor, LbMode, LB_MODES, cleanNickname, loadNick, storeNick, NICK_MAX, LbRow } from './leaderboard';
 import { Game, Ev, WORLD_W, WORLD_H, RunOpts, COLS, ROWS, cellCenter, buildPath } from './sim';
-import { Renderer, ViewState, supportIconURL } from './render';
+import { Renderer, ViewState, supportIconURL, hiddenIconURL } from './render';
 import {
   Col, SPRITE, CARDS, UPGRADES, upgCost, HEX, MAPS, mapById, MapDef, MISSIONS, MissionDef, STAR_WAVES,
-  DAILY_MODS, DailyMod, AFFS, Aff, COMPLEMENT, EnemyKind, TAG_COLOR,
+  DAILY_MODS, DailyMod, AFFS, Aff, COMPLEMENT, EnemyKind, TAG_COLOR, ENEMY,
   isSupport, isAttacker, BLUEPRINTS, BP_CARDS, BP_MAX, BP_STEP, bpShardCost, AD_UNLOCKS_PER_RUN,
+  HIDDEN, HIDDEN_DECK, isHidden,
 } from './data';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -125,7 +126,7 @@ function newRun(first = false, run: { map?: string; daily?: boolean } = { map: S
     opts = { map: d.map, mods: d.mods, daily: true, tideAff: d.tide };
     rng = mulberry(d.seed);
     touchDailyStreak();
-  } else opts = { map: run.map || 'ring' };
+  } else opts = { map: run.map || 'ring', hidden: deckCols() };
   game = new Game(metaLevels(), rng, opts);
   S.runMap = game.map.id; S.daily = !!run.daily;
   if (!run.daily && save.lastMap !== game.map.id) { save.lastMap = game.map.id; writeSave(); }
@@ -241,7 +242,7 @@ function layout() {
 }
 
 // ------------------------------------------------------------------ static UI
-function icon(c: Col | 'J') { return isSupport(c) ? supportIconURL(c, 96) : unitIconURL(SPRITE[c], 96); }
+function icon(c: Col | 'J') { return isSupport(c) ? supportIconURL(c, 96) : isHidden(c) ? hiddenIconURL(c, 96) : unitIconURL(SPRITE[c], 96); }
 /** any unit's DOM icon: towers, support modules and the Prism Joker */
 function unitIcon(c: Col) { return c === 'J' ? JOKER_ICON : icon(c); }
 function jokerIcon(): string {
@@ -259,6 +260,8 @@ function buildStaticUI() {
   renderRecipes();
   renderButtons();
   $('btnPause').onclick = () => { click(); openPause(); };
+  // v1.6 mode badge: opens the pause sheet, whose top line lists the other maps and the Daily
+  $('btnMode').onclick = () => { click(); $('btnMode').classList.remove('pulse'); openPause(); };
   $('btnMute').onclick = () => {
     click();
     if (AUDIO.sdkMute) { toast('🔇'); return; }
@@ -358,6 +361,24 @@ function updateHUD(force = false) {
   document.querySelector('.pill.wave')!.classList.toggle('boss', game.isBossWave() && game.phase !== 'break');
   const prog = game.phase === 'break' ? 1 : game.phase === 'spawn' ? 0.5 * (1 - game.queue.length / Math.max(1, game.queue.length + game.enemies.length)) : 0.5 + 0.5 * (1 - game.enemies.filter(e => e.alive).length / 34);
   $('waveBar').style.width = `${Math.round(Math.min(1, prog) * 100)}%`;
+  // v1.6 wave clock: seconds until the next wave is forced in (shown from 30 s left, red at 10)
+  const tl = game.waveTimeLeft();
+  const wt = $('waveTimer');
+  const showT = tl !== null && tl <= 30 && !game.over;
+  wt.classList.toggle('hidden', !showT);
+  if (showT) {
+    const txt = `⏱${Math.ceil(tl!)}`;
+    if (wt.textContent !== txt) wt.textContent = txt;
+    wt.classList.toggle('low', tl! <= 10);
+  }
+  // v1.6 mode badge: from wave 2 on, the current mode (map / Daily) — tap it to switch
+  const mb = $('btnMode');
+  const showM = game.wave >= 2 && S.tut === 0;
+  mb.classList.toggle('hidden', !showM);
+  if (showM) {
+    const ml = `${S.daily ? '📅' : '🗺'}<span class="ml">${S.daily ? t('dailyShort') : t('map_' + game.map.id)}</span>`;
+    if (mb.innerHTML !== ml) mb.innerHTML = ml;
+  }
   if (game.gold !== lastGold || force) {
     const el = document.querySelector('.pill.gold')!;
     if (game.gold > lastGold && lastGold >= 0) { el.classList.remove('bump'); void (el as HTMLElement).offsetWidth; el.classList.add('bump'); }
@@ -781,16 +802,19 @@ function openPause() {
 function showPause() {
   openModal(`<h2>${t('paused')}</h2>
     <button class="btn wide gold" data-a="resume"><i class="ic ic-play"></i>${t('resume')}</button>
+    ${modeLineHTML()}
     ${goalBadgeHTML()}
     ${missionsHTML()}
     ${settingsHTML()}
-    <div class="btnrow"><button class="btn" data-a="upg"><i class="ic ic-up"></i>${t('upgrades')}</button><button class="btn" data-a="bp">📘 ${t('blueprints')}</button><button class="btn" data-a="maps"><i class="ic ic-map"></i>${t('maps')}</button><button class="btn" data-a="rank">🏆 ${t('lbTitle')}</button>${questBtnHTML()}<button class="btn danger" data-a="restart"><i class="ic ic-reroll"></i>${t('restart')}</button></div>`,
+    <div class="btnrow"><button class="btn" data-a="upg"><i class="ic ic-up"></i>${t('upgrades')}</button><button class="btn" data-a="bp">📘 ${t('blueprints')}</button><button class="btn" data-a="rank">🏆 ${t('lbTitle')}</button>${questBtnHTML()}<button class="btn danger" data-a="restart"><i class="ic ic-reroll"></i>${t('restart')}</button></div>
+    <button class="btn wide giveup" data-a="giveup"><i class="ic ic-map"></i>${t('giveUp')}</button>`,
     (sh) => {
       bindSettings(sh, showPause);
       sh.querySelector<HTMLElement>('[data-a=rank]')!.onclick = () => { click(); showLeaderboard(showPause, curMode()); };
       sh.querySelector<HTMLElement>('[data-a=quests]')!.onclick = () => { click(); showQuests(showPause); };
       sh.querySelector<HTMLElement>('[data-a=bp]')!.onclick = () => { click(); showBlueprints(showPause); };
-      sh.querySelector<HTMLElement>('[data-a=maps]')!.onclick = () => { click(); showMaps(showPause, true); };
+      sh.querySelector<HTMLElement>('[data-a=giveup]')!.onclick = () => { click(); confirmGiveUp(showPause); };
+      sh.querySelectorAll<HTMLElement>('[data-a=modes]').forEach(b => b.onclick = () => { click(); confirmGiveUp(showPause); });
       sh.querySelector<HTMLElement>('[data-a=resume]')!.onclick = () => { click(); resumePlay(); };
       sh.querySelector<HTMLElement>('[data-a=upg]')!.onclick = () => { click(); showUpgrades(showPause); };
       sh.querySelector<HTMLElement>('[data-a=restart]')!.onclick = () => {
@@ -833,7 +857,9 @@ function showUpgrades(back: () => void) {
       <button class="btn gold" data-u="${u.id}" ${maxed || save.shards < cost ? 'disabled' : ''}>${maxed ? t('max') : `<i class="ic ic-gem"></i>${cost}`}</button></div>`;
   }).join('');
   openModal(`<h2>${t('upgrades')}</h2><div class="gemline"><i class="ic ic-gem"></i><b id="gemCount">${save.shards}</b></div>${rows}
+    ${hiddenShopHTML()}
     <div class="note">${t('nextRun')}</div><button class="btn wide" data-a="back">${t('back')}</button>`, (sh) => {
+    bindHiddenShop(sh, () => showUpgrades(back));
     sh.querySelectorAll<HTMLElement>('[data-u]').forEach(b => b.onclick = () => {
       const u = UPGRADES.find(x => x.id === b.dataset.u)!;
       const lvl = save.upg[u.id] || 0, cost = upgCost(u, lvl);
@@ -1325,7 +1351,7 @@ function handleEvent(ev: Ev) {
   R.consume(ev, game);
   switch (ev.t) {
     case 'shoot': {
-      const m: Partial<Record<Col, Parameters<typeof AUDIO.play>[0]>> = { R: 'fire', B: 'beam', Y: 'zap', O: 'zap', G: 'pool', P: 'void', K: 'execute' };
+      const m: Partial<Record<Col, Parameters<typeof AUDIO.play>[0]>> = { R: 'fire', B: 'beam', Y: 'zap', O: 'zap', G: 'pool', P: 'void', K: 'execute', Z: 'zap', Q: 'void', U: 'beam', T: 'void', N: 'fire' };
       const s = m[ev.col]; if (s) AUDIO.play(s);
       break;
     }
@@ -1378,6 +1404,11 @@ function handleEvent(ev: Ev) {
       AUDIO.play('coin'); R.text(3.5, 5.0, `+${ev.bonus}`, '#ffd84a', 0.6, 1.0);
       // v1.3.1: wave 3 cleared = the tutorial waves are over, tell them they are set up for the long run
       if (ev.n === 3) toast(t('readyToast'), 3200);
+      // v1.6: after the first wave, point once at the other maps and the Daily Challenge (mode badge)
+      if (ev.n === 1 && !save.hints.modes && S.tut === 0) {
+        save.hints.modes = true; writeSave();
+        setTimeout(() => { toast(t('modesHint'), 4200); $('btnMode').classList.add('pulse'); setTimeout(() => $('btnMode').classList.remove('pulse'), 6000); }, 1200);
+      }
       // v1.5 retention hook: wave 5 cleared = the first boss is down, show what the next stretch is worth
       if (ev.n === 5) showRunBadge();
       if (game.pendingSkill) setTimeout(startSkillFlow, 900);
@@ -1385,6 +1416,12 @@ function handleEvent(ev: Ev) {
       break;
     case 'over': onGameOver(); break;
     case 'gold': AUDIO.play('coin'); break;
+    case 'timeout':
+      // v1.6: the 60 s wave clock ran out — the next wave is on its way with the old foes still out
+      AUDIO.play('boss');
+      R.banner(t('timeUp'), '#ffb347', 0.75, 1.3);
+      if (!save.hints.timeout) { save.hints.timeout = true; writeSave(); toast(t('timeUpHint'), 4200); }
+      break;
   }
 }
 
@@ -1624,6 +1661,8 @@ function exposeTestHooks() {
     get coachOpen() { return coachOpen; },
     get holiday() { return { on: holidayOn(), days: holidayDays(), allDays: [...save.holiday.days], claimed: save.holiday.claimed, skin: R.winter, frame: R.holidayFrame, snow: R.snowCount }; },
     holidayInSeason, holidayCredit, applyHolidaySkin,
+    // v1.6
+    data: { ENEMY, HIDDEN, cellCenter }, deckCols, openPause, showUpgrades: () => showUpgrades(() => closeModal()), confirmGiveUp: () => confirmGiveUp(() => closeModal()),
   };
 }
 
@@ -1742,7 +1781,7 @@ function mapThumb(m: MapDef) {
   return mapThumbCache[m.id] = c.toDataURL();
 }
 /** Map + Daily Challenge picker. midRun: leaving the current run (shards are kept). */
-function showMaps(back: () => void, midRun: boolean) {
+function showMaps(back: () => void, midRun: boolean | 'gaveup') {
   const d = dailyInfo(dateKey());
   const today = save.daily.date === dateKey() ? save.daily : { best: 0, claimed: false };
   const dailyCard = `<div class="mapcard daily"><img src="${mapThumb(mapById(d.map))}" alt=""><div class="mi">
@@ -1761,15 +1800,115 @@ function showMaps(back: () => void, midRun: boolean) {
       <div class="note">${t('bestWave')}: ${best}${m.shard > 1 ? ` · <i class="ic ic-gem"></i>×${m.shard}` : ''}</div></div>
       <button class="btn${ok ? ' gold' : ''}" data-map="${m.id}" ${ok ? '' : 'disabled'}><i class="ic ic-play"></i>${t('play')}</button></div>`;
   }).join('');
-  openModal(`<h2>${t('maps')}</h2>${dailyCard}${cards}<button class="btn wide" data-a="back">${t('back')}</button>`, (sh) => {
+  const self = () => showMaps(back, midRun);
+  openModal(`<h2>${midRun === 'gaveup' ? t('pickMode') : t('maps')}</h2>${deckRowHTML()}${dailyCard}${cards}<button class="btn wide" data-a="back">${t('back')}</button>`, (sh) => {
     const start = (opts: { map?: string; daily?: boolean }) => {
       click();
-      if (midRun) { leaveRun(); newRun(false, opts); }
+      if (midRun === true) { leaveRun(); newRun(false, opts); }
       else { closeModal(); midgame(() => newRun(false, opts)); }
     };
+    bindDeckRow(sh, self);
     sh.querySelectorAll<HTMLElement>('[data-map]').forEach(b => b.onclick = () => start({ map: b.dataset.map }));
     sh.querySelector<HTMLElement>('[data-daily]')!.onclick = () => start({ daily: true });
     sh.querySelector<HTMLElement>('[data-a=back]')!.onclick = () => { click(); back(); };
+  });
+}
+
+// ------------------------------------------------------------------ v1.6 modes, give up, hidden towers
+/** pause sheet: the mode being played + chips for the other modes (each one goes through the give-up confirm) */
+function modeLineHTML(): string {
+  const cur = S.daily ? `📅 ${t('daily')}` : `🗺 ${t('map_' + game.map.id)}`;
+  const dailyDone = save.daily.date === dateKey() && save.daily.claimed;
+  const others = MAPS.filter(m => isUnlocked(m) && (S.daily || m.id !== game.map.id));
+  const locked = MAPS.filter(m => !isUnlocked(m)).length;
+  return `<div class="modeline"><div><span class="note">${t('nowPlaying')}</span> <b>${cur}</b></div>
+    <div class="modechips">${S.daily ? '' : `<button class="chip daily" data-a="modes">📅 ${t('dailyShort')}${dailyDone ? ' ✓' : ''}</button>`}${others.map(m => `<button class="chip" data-a="modes">🗺 ${t('map_' + m.id)}</button>`).join('')}${locked ? `<span class="chip off">🔒 ${locked}</span>` : ''}</div></div>`;
+}
+/** "give up and pick a mode/map": settle the shards earned so far, then straight to the map sheet */
+function confirmGiveUp(back: () => void) {
+  const gain = Math.max(0, game.shardsEarned() - S.shardsAwarded);
+  openModal(`<h2>${t('giveUpTitle')}</h2>
+    <div class="note">${tf('giveUpDesc', { w: Math.max(1, game.wave) })}</div>
+    <div class="gemline"><i class="ic ic-gem"></i><b>+${gain}</b></div>
+    <div class="btnrow eq"><button class="btn danger" data-a="y">${t('giveUpYes')}</button><button class="btn" data-a="n">${t('back')}</button></div>`, (sh) => {
+    sh.querySelector<HTMLElement>('[data-a=y]')!.onclick = () => { click(); giveUp(); };
+    sh.querySelector<HTMLElement>('[data-a=n]')!.onclick = () => { click(); back(); };
+  });
+}
+function giveUp() {
+  const before = save.shards;
+  leaveRun();
+  S.mode = 'over'; refreshGameplay();
+  const got = save.shards - before;
+  const again = S.daily ? { daily: true } : { map: S.runMap };
+  // the back button replays the same mode, so the sheet never leaves them without a run
+  showMaps(() => { click(); closeModal(); newRun(false, again); }, 'gaveup');
+  if (got > 0) toast(`💎 +${got}`);
+}
+// ---- hidden towers ----
+function hiddenOwned(): Col[] { return HIDDEN.filter(h => save.hidden.owned.includes(h.col)).map(h => h.col); }
+/** the 3 hidden towers of the next run: all owned ones when 3 or fewer, else the saved pick (topped up in shop order) */
+function deckCols(): Col[] {
+  const owned = hiddenOwned();
+  if (owned.length <= HIDDEN_DECK) return owned;
+  const deck = owned.filter(c => save.hidden.deck.includes(c));
+  for (const c of owned) { if (deck.length >= HIDDEN_DECK) break; if (!deck.includes(c)) deck.push(c); }
+  return deck.slice(0, HIDDEN_DECK);
+}
+function hiddenShopHTML(): string {
+  const rows = HIDDEN.map(h => {
+    const own = save.hidden.owned.includes(h.col);
+    return `<div class="upg hid"><img class="hicon" src="${icon(h.col)}" alt=""><div class="nm"><span style="color:${HEX[h.col]}">${t('n_' + h.col)}</span><div class="note">${t('t_' + h.col)}</div></div>
+      <button class="btn${own ? '' : ' gold'}" data-h="${h.col}" ${own || save.shards < h.cost ? 'disabled' : ''}>${own ? '✓' : `<i class="ic ic-gem"></i>${h.cost}`}</button></div>`;
+  }).join('');
+  return `<h3 class="hidhead">✦ ${t('hiddenTitle')}</h3><div class="note">${tf('hiddenDesc', { n: HIDDEN_DECK })}</div>${rows}`;
+}
+function bindHiddenShop(sh: HTMLElement, reopen: () => void) {
+  sh.querySelectorAll<HTMLElement>('[data-h]').forEach(b => b.onclick = () => {
+    const h = HIDDEN.find(x => x.col === b.dataset.h)!;
+    if (save.hidden.owned.includes(h.col) || save.shards < h.cost) return;
+    save.shards -= h.cost; save.hidden.owned.push(h.col);
+    // a fresh unlock joins the deck while there is room, so it shows up in the very next run
+    if (save.hidden.deck.length < HIDDEN_DECK) save.hidden.deck.push(h.col);
+    writeSave();
+    AUDIO.unlock(); AUDIO.play('prism');
+    toast(`✦ ${tf('hiddenGot', { n: t('n_' + h.col) })}`);
+    reopen();
+  });
+}
+/** map sheet: the hidden-tower deck for the next run (tap to change); nothing when none is owned */
+function deckRowHTML(): string {
+  const owned = hiddenOwned();
+  if (!owned.length) return '';
+  return `<div class="deckrow"><span class="note">✦ ${t('deck')}</span>${deckCols().map(c => `<img class="hicon" src="${icon(c)}" alt="" title="${t('n_' + c)}">`).join('')}
+    ${owned.length > HIDDEN_DECK ? `<button class="btn small" data-a="deck">${t('change')}</button>` : ''}<span class="note dnote">${t('deckDaily')}</span></div>`;
+}
+function bindDeckRow(sh: HTMLElement, back: () => void) {
+  const b = sh.querySelector<HTMLElement>('[data-a=deck]');
+  if (b) b.onclick = () => { click(); showDeck(back); };
+}
+function showDeck(back: () => void) {
+  const owned = hiddenOwned();
+  const pick = deckCols();
+  const cards = owned.map(c => `<button class="deckcard${pick.includes(c) ? ' on' : ''}" data-d="${c}"><img src="${icon(c)}" alt=""><b style="color:${HEX[c]}">${t('n_' + c)}</b><span class="note">${t('t_' + c)}</span></button>`).join('');
+  openModal(`<h2>✦ ${t('deck')}</h2><div class="note">${tf('deckPick', { n: HIDDEN_DECK })}</div><div class="deckgrid">${cards}</div>
+    <div class="note" id="deckN">${pick.length}/${HIDDEN_DECK}</div><button class="btn wide gold" data-a="ok">${t('ok')}</button>`, (sh) => {
+    const sel = new Set<string>(pick);
+    sh.querySelectorAll<HTMLElement>('[data-d]').forEach(b => b.onclick = () => {
+      const c = b.dataset.d!;
+      if (sel.has(c)) sel.delete(c);
+      else if (sel.size < HIDDEN_DECK) sel.add(c);
+      else { AUDIO.play('invalid'); return; }
+      click();
+      b.classList.toggle('on', sel.has(c));
+      $('deckN').textContent = `${sel.size}/${HIDDEN_DECK}`;
+    });
+    sh.querySelector<HTMLElement>('[data-a=ok]')!.onclick = () => {
+      click();
+      // fewer than 3 picked: deckCols() tops it up, so a run always gets three
+      save.hidden.deck = owned.filter(c => sel.has(c));
+      writeSave(); back();
+    };
   });
 }
 

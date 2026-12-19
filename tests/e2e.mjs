@@ -1975,6 +1975,263 @@ await test('v1.5.1 holiday layout: quest sheet + quest button + HUD fit with no 
   }
 });
 
+// ---------------------------------------------------------------- v1.6 balance, wave clock, modes, hidden towers
+/** a quiet board: run without tutorial, sim driven by hand (S.mode = 'pause' stops the frame loop's update) */
+const quiet = (page) => G(page, () => {
+  const cf = window.__cf;
+  cf.save.tutorialDone = true; cf.newRun({ map: 'ring' });
+  const g = cf.game; cf.S.mode = 'pause';
+  g.grid.fill(null); g.enemies = []; g.pools = []; g.projs = []; g.coreHp = g.coreMax = 1e6;
+  g.recomputeConduits();
+  // the open cell closest to the path and the path distance s nearest to it
+  window.near = (cf2, g2) => {
+    let res = [0, 0, 1e9];
+    for (let i = 0; i < g2.grid.length; i++) {
+      if (!g2.open(i)) continue;
+      const [cx, cy] = cf2.data.cellCenter(i);
+      for (let s = 0; s < g2.paths[0].len; s += 0.1) { const e = g2.spawn('blot', null, 0, s); g2.step(0.0001); const d = Math.hypot(e.x - cx, e.y - cy); g2.enemies = []; if (d < res[2]) res = [i, s, d]; }
+    }
+    return res;
+  };
+});
+
+await test('v1.6 balance: bosses -22% HP, Purple pull 0.5 capped per foe (bosses less), wells do not stack, pull slow 0.55, R/O burn and O never stuns', async () => {
+  const { page, errors, ctx } = await open({});
+  await quiet(page);
+  const r = await G(page, () => {
+    const cf = window.__cf, g = cf.game, E = cf.data.ENEMY;
+    const out = { king: E.king.hp, shifter: E.shifter.hp, bulwark: E.bulwark.hp, shield: E.bulwark.shield };
+    g.phase = 'break'; g.phaseT = 1e9; g.prepPaused = true;
+    const foe = (kind, s) => { const e = g.spawn(kind, null, 0, s); e.hp = e.maxHp = 1e9; e.speed = 0; return e; };
+    const well = (e) => g.pools.push({ x: e.x, y: e.y, r: 3, t: 999, t0: 999, dps: 0, col: 'P', shred: 0, pull: 0.5 });
+    const run = (sec) => { for (let i = 0; i < sec * 30; i++) g.step(1 / 30); };
+    // two overlapping wells pull like one; the pull fades with use and stops at the cap
+    const a = foe('blot', 6); run(0.01); well(a); well(a);
+    const s0 = a.s; run(1); out.pull1s = s0 - a.s;
+    run(30); out.pullTotal = a.pulled; out.moved = s0 - a.s;
+    g.enemies = []; g.pools = [];
+    const k = foe('king', 6); run(0.01); well(k); run(30); out.bossPulled = k.pulled;
+    g.enemies = []; g.pools = [];
+    // the slow while being pulled: 0.55 of the normal walk
+    const f1 = g.spawn('blot', null, 0, 1), f2 = g.spawn('blot', null, 0, 1);
+    for (const e of [f1, f2]) { e.hp = e.maxHp = 1e9; }
+    const b1 = f1.s, b2 = f2.s;
+    for (let i = 0; i < 30; i++) { f2.pullT = 0.15; g.step(1 / 30); }
+    out.slowRatio = (f2.s - b2) / (f1.s - b1);
+    g.enemies = [];
+    // R: every fireball leaves a small burn that stacks to 3 hits' worth at most
+    const t = foe('blot', 4); run(0.01);
+    for (let i = 0; i < 6; i++) { g.projs.push({ x: t.x, y: t.y, tx: t.x, ty: t.y, target: t.id, speed: 10, dmg: 10, radius: 0.5, col: 'R', alive: true }); g.step(1 / 30); }
+    out.rBurn = { t: t.burnT, dps: t.burnDps };
+    g.enemies = [];
+    // O: blasts burn, never stun
+    const [idx, best, bd] = window.near(cf, g); g.place(idx, 'O', 3);
+    const o = foe('blot', best), o2 = foe('blot', best + 0.2); run(0.01);
+    let maxStun = 0;
+    for (let i = 0; i < 90; i++) { g.step(1 / 30); maxStun = Math.max(maxStun, o.stunT, o2.stunT); }
+    out.oBurn = o.burnT > 0 && o.burnDps > 0; out.oStun = maxStun; out.oDist = bd;
+    return out;
+  });
+  assert(Math.abs(r.king - 26.5) < 0.01 && Math.abs(r.shifter - 23.4) < 0.01 && Math.abs(r.bulwark - 15.6) < 0.01 && r.shield === 0.35, 'boss HP -22% ' + JSON.stringify(r));
+  assert(r.pull1s > 0.3 && r.pull1s < 0.52, 'two wells pull one foe like one, about 0.5/s ' + JSON.stringify(r));
+  assert(r.pullTotal <= 1.6 + 1e-6 && r.moved <= 1.6 + 1e-6 && r.pullTotal > 0.8, 'pull budget capped at 1.6 ' + JSON.stringify(r));
+  assert(r.bossPulled <= 0.5 + 1e-6, 'boss pull capped at 0.5 ' + JSON.stringify(r));
+  assert(r.slowRatio > 0.5 && r.slowRatio < 0.6, 'pulled foes walk at 0.55 ' + JSON.stringify(r));
+  assert(r.rBurn.t > 0 && r.rBurn.dps > 0 && r.rBurn.dps <= 1.5 + 1e-6, 'Red burn stacks to 15% of a hit ' + JSON.stringify(r));
+  assert(r.oDist < 1.5 && r.oBurn && r.oStun === 0, 'Orange burns and never stuns ' + JSON.stringify(r));
+  assert(errors.length === 0, errors.join(' | '));
+  await ctx.close();
+});
+
+await test('v1.6 wave clock: 60 s (boss 78 s) then the next wave rolls in on top, HUD countdown, boss skill still paid, alive cap 90', async () => {
+  const { page, errors, ctx } = await open({});
+  await quiet(page);
+  const r = await G(page, () => {
+    const cf = window.__cf, g = cf.game, out = {};
+    const hold = () => { for (const e of g.enemies) { e.speed = 0.001; e.hp = e.maxHp = 1e9; } };
+    const run = (sec) => { for (let i = 0; i < sec * 30; i++) { g.step(1 / 30); hold(); } };
+    out.lim = [g.waveLimit(4), g.waveLimit(5), g.waveTimeLeft()];
+    g.wave = 2; g.next = []; g.startWave();
+    run(59.5);
+    out.before = { wave: g.wave, left: g.waveTimeLeft() };
+    g.events.length = 0;
+    run(0.6);
+    out.after = { wave: g.wave, ev: g.events.some(e => e.t === 'timeout' && e.n === 3), alive: g.enemies.filter(e => e.alive).length, waveT: g.waveT, timeouts: g.timeouts };
+    // boss wave: 78 s, its skill pick comes with the next clear
+    g.enemies = []; g.wave = 4; g.next = []; g.startWave();
+    run(77.5); out.bossBefore = g.wave;
+    run(0.6); out.bossAfter = { wave: g.wave, owed: g.owedSkill };
+    cf.killAll(); g.queue = []; g.spawnPlan = []; g.phase = 'clear'; g.step(1 / 30);
+    out.skill = g.pendingSkill;
+    g.pendingSkill = false; g.resumeAfterSkill && g.resumeAfterSkill();
+    // alive cap: a huge queue never puts more than 90 foes on the board
+    g.enemies = []; g.wave = 7; g.next = []; g.startWave();
+    g.queue = Array(300).fill('blot'); g.spawnPlan = Array(300).fill(0).map(() => ({ kind: 'blot', aff: null, pi: 0 })); g.spawnInt = 0.05;
+    let peak = 0;
+    for (let i = 0; i < 900; i++) { g.step(1 / 30); hold(); peak = Math.max(peak, g.enemies.filter(e => e.alive).length); }
+    out.peak = peak;
+    // HUD: hidden above 30 s, counting down below, red at 10
+    g.enemies = []; g.wave = 8; g.next = []; g.startWave(); hold();
+    g.waveT = 20; return out;
+  });
+  assert(r.lim[0] === 60 && r.lim[1] === 78 && r.lim[2] === null, 'limits ' + JSON.stringify(r));
+  assert(r.before.wave === 3 && r.before.left > 0 && r.before.left < 1, 'still wave 3 at 59.5 s ' + JSON.stringify(r));
+  assert(r.after.wave === 4 && r.after.ev && r.after.alive > 0 && r.after.waveT < 1 && r.after.timeouts === 1, 'forced wave 4 with wave 3 foes still out ' + JSON.stringify(r));
+  assert(r.bossBefore === 5 && r.bossAfter.wave === 6 && r.bossAfter.owed, 'boss wave lasts 78 s ' + JSON.stringify(r));
+  assert(r.skill, 'skill pick paid at the next clear');
+  assert(r.peak <= 90 && r.peak >= 80, 'alive cap ' + r.peak);
+  await page.waitForTimeout(400);
+  const h1 = await G(page, () => ({ hid: document.getElementById('waveTimer').classList.contains('hidden') }));
+  await G(page, () => { window.__cf.game.waveT = 52.2; });
+  await page.waitForTimeout(400);
+  const h2 = await G(page, () => { const el = document.getElementById('waveTimer'); return { hid: el.classList.contains('hidden'), txt: el.textContent, low: el.classList.contains('low') }; });
+  assert(h1.hid && !h2.hid && h2.txt === '⏱8' && h2.low, 'HUD countdown ' + JSON.stringify([h1, h2]));
+  assert(errors.length === 0, errors.join(' | '));
+  await ctx.close();
+});
+
+await test('v1.6 modes: mode badge from wave 2 + one-time hint, pause lists the other maps/Daily, give up banks shards then opens the map sheet', async () => {
+  for (const [viewport, locale] of [[DESK, 'en-US'], [{ width: 390, height: 844 }, 'ko-KR']]) {
+    const { page, errors, ctx } = await open({ viewport, touch: viewport !== DESK, locale });
+    await G(page, () => { const cf = window.__cf; cf.save.tutorialDone = true; cf.save.maps.ring = { best: 12 }; cf.newRun({ map: 'ring' }); });
+    await page.waitForTimeout(250);
+    assert(await G(page, () => document.getElementById('btnMode').classList.contains('hidden')), 'no badge on wave 0-1');
+    // wave 1 clear -> hint + badge
+    await G(page, () => { const g = window.__cf.game; g.wave = 0; g.next = []; g.startWave(); g.queue = []; g.spawnPlan = []; window.__cf.killAll(); });
+    await page.waitForFunction(() => window.__cf.game.phase === 'break' && window.__cf.game.wave === 1, null, { timeout: 5000 });
+    await page.waitForTimeout(1600);
+    const hint = await G(page, () => ({ seen: window.__cf.save.hints.modes, toast: document.getElementById('toast').textContent }));
+    assert(hint.seen && /🗺/.test(hint.toast), 'one-time modes hint ' + JSON.stringify(hint));
+    await G(page, () => { const g = window.__cf.game; g.next = []; g.startWave(); g.queue = []; g.spawnPlan = []; });
+    await page.waitForTimeout(300);
+    const badge = await G(page, () => { const b = document.getElementById('btnMode'); const h = document.getElementById('hud'); const kids = [...h.children].filter(e => !e.classList.contains('hidden') && e.getBoundingClientRect().width > 0).map(e => e.getBoundingClientRect()); let ov = 0; for (let i = 0; i < kids.length; i++) for (let j = i + 1; j < kids.length; j++) { const a = kids[i], c = kids[j]; if (a.left < c.right - 0.5 && c.left < a.right - 0.5 && a.top < c.bottom - 0.5 && c.top < a.bottom - 0.5) ov++; } return { hid: b.classList.contains('hidden'), txt: b.textContent, over: h.scrollWidth - h.clientWidth, ov }; });
+    assert(!badge.hid && badge.over <= 0 && badge.ov === 0, 'mode badge fits the HUD ' + JSON.stringify([viewport, badge]));
+    await page.evaluate(() => document.getElementById('btnMode').click());
+    const sheet = await G(page, () => ({ mode: window.__cf.S.mode, chips: [...document.querySelectorAll('#sheet .modechips .chip')].map(c => c.textContent), give: !!document.querySelector('#sheet [data-a=giveup]'), w: document.getElementById('sheet').scrollWidth - document.getElementById('sheet').clientWidth }));
+    assert(sheet.mode === 'pause' && sheet.give && sheet.chips.some(c => /📅/.test(c)) && sheet.chips.some(c => /🗺/.test(c)) && sheet.w <= 0, 'pause sheet lists modes ' + JSON.stringify(sheet));
+    await page.screenshot({ path: `${SHOTS}/v16_pause_${viewport.width}x${viewport.height}_${locale.slice(0, 2)}.png` });
+    // give up: confirm shows the shards, then banks them and lands on the map sheet
+    await G(page, () => { window.__cf.game.wave = 9; });
+    await page.click('#sheet [data-a=giveup]');
+    const gain = await G(page, () => Number(document.querySelector('#sheet .gemline b').textContent.replace('+', '')));
+    const before = await G(page, () => window.__cf.save.shards);
+    await page.click('#sheet [data-a=y]');
+    await page.waitForTimeout(200);
+    const after = await G(page, () => ({ shards: window.__cf.save.shards, mode: window.__cf.S.mode, maps: document.querySelectorAll('#sheet [data-map]').length, daily: !!document.querySelector('#sheet [data-daily]'), runs: window.__cf.save.runs }));
+    assert(gain > 0 && after.shards >= before + gain &&   // + any mission rewards the run finished
+      after.mode === 'over' && after.maps >= 3 && after.daily, 'give up banks then shows maps ' + JSON.stringify([gain, before, after]));
+    await page.click('#sheet [data-daily]');
+    await page.waitForFunction(() => window.__cf.S.mode === 'play' && window.__cf.S.daily, null, { timeout: 8000 });
+    const d = await G(page, () => ({ wave: window.__cf.game.wave, shards: window.__cf.save.shards }));
+    assert(d.wave === 0 && d.shards === after.shards, 'new Daily run, no double payout ' + JSON.stringify(d));
+    assert(errors.length === 0, errors.join(' | '));
+    await ctx.close();
+  }
+});
+
+await test('v1.6 hidden towers: shard unlock, auto-deck up to 3, pick 3 of 5 (kept), summons/market bring them, merge only with themselves, not in the Daily', async () => {
+  const { page, errors, ctx } = await open({});
+  await G(page, () => { const cf = window.__cf; cf.save.tutorialDone = true; cf.save.shards = 5000; cf.newRun({ map: 'ring' }); cf.S.mode = 'pause'; cf.showUpgrades(); });
+  const shop = await G(page, () => [...document.querySelectorAll('#sheet [data-h]')].map(b => ({ c: b.dataset.h, dis: b.disabled })));
+  assert(shop.length === 5 && shop.every(b => !b.dis), 'five hidden towers for sale ' + JSON.stringify(shop));
+  await page.click('#sheet [data-h=Z]');
+  await page.click('#sheet [data-h=Q]');
+  const s1 = await G(page, () => ({ owned: [...window.__cf.save.hidden.owned], deck: window.__cf.deckCols(), shards: window.__cf.save.shards, dis: document.querySelector('#sheet [data-h=Z]').disabled }));
+  assert(s1.owned.join() === 'Z,Q' && s1.deck.join() === 'Z,Q' && s1.shards === 5000 - 120 - 150 && s1.dis, 'bought two, both auto-equipped ' + JSON.stringify(s1));
+  for (const c of ['U', 'T', 'N']) await page.click(`#sheet [data-h=${c}]`);
+  assert((await G(page, () => window.__cf.deckCols())).join() === 'Z,Q,U', 'deck keeps 3 (first three)');
+  await page.screenshot({ path: `${SHOTS}/v16_hidden_shop.png` });
+  // pick 3 in the map sheet: drop Z, take N
+  await G(page, () => window.__cf.showMaps());
+  const row = await G(page, () => ({ icons: document.querySelectorAll('#sheet .deckrow img').length, btn: !!document.querySelector('#sheet [data-a=deck]') }));
+  assert(row.icons === 3 && row.btn, 'deck row in the map sheet ' + JSON.stringify(row));
+  await page.click('#sheet [data-a=deck]');
+  await page.click('#sheet [data-d=N]');   // 4th is refused while 3 are picked
+  assert(await G(page, () => !document.querySelector('#sheet [data-d=N]').classList.contains('on')), 'max 3 picks');
+  await page.click('#sheet [data-d=Z]');
+  await page.click('#sheet [data-d=N]');
+  await page.click('#sheet [data-a=ok]');
+  const deck = await G(page, () => ({ deck: window.__cf.deckCols(), saved: [...window.__cf.save.hidden.deck], raw: JSON.parse(localStorage.getItem('chromaFrontier.save.v1')).hidden }));
+  assert(deck.deck.join() === 'Q,U,N' && deck.raw.deck.join() === 'Q,U,N', 'picked deck saved ' + JSON.stringify(deck));
+  // in a run: summons and market can roll them; same-kind merges, nothing else
+  const r = await G(page, () => {
+    const cf = window.__cf; cf.newRun({ map: 'ring' }); const g = cf.game; cf.S.mode = 'pause';
+    const out = { hidden: [...g.hidden] };
+    const seen = new Set();
+    for (let i = 0; i < 400; i++) { g.grid.fill(null); g.gold = 1e6; const idx = g.summon(); const u = g.grid[idx]; if (u && 'QUN'.includes(u.col)) seen.add(u.col); }
+    out.summoned = [...seen];
+    g.wave = 4; let mk = 0;
+    for (let i = 0; i < 200; i++) { g.gold = 1e6; g.rerollMarket('gold'); if (g.market.some(m => m && 'QUN'.includes(m.col))) mk++; }
+    out.market = mk;
+    g.grid.fill(null);
+    g.place(0, 'Q', 1); g.place(1, 'Q', 1); out.same = g.drop(0, 1) + ':' + g.grid[1].col + g.grid[1].tier;
+    g.place(2, 'U', 2); g.place(3, 'R', 2); out.mixed = g.drop(2, 3);
+    g.place(5, 'N', 1); g.place(6, 'N', 1); g.grid[5].waves = 4; g.drop(5, 6); out.novaWaves = g.grid[6].waves;
+    cf.newRun({ daily: true }); out.daily = [...cf.game.hidden];
+    return out;
+  });
+  assert(r.hidden.join() === 'Q,U,N' && r.summoned.length >= 2, 'summons bring the deck ' + JSON.stringify(r));
+  assert(r.market >= 5, 'market brings the deck ' + JSON.stringify(r));
+  assert(r.same === 'merge:Q2' && r.mixed === 'swap' && r.novaWaves === 4, 'merge rules ' + JSON.stringify(r));
+  assert(r.daily.length === 0, 'no hidden towers in the Daily');
+  assert(errors.length === 0, errors.join(' | '));
+  await ctx.close();
+});
+
+await test('v1.6 hidden tower gimmicks: Midas gold on kill, Hexer +dmg taken, Sunlance hits the toughest (+35% boss), Chrono freezes, Nova grows', async () => {
+  const { page, errors, ctx } = await open({});
+  await quiet(page);
+  const r = await G(page, () => {
+    const cf = window.__cf, g = cf.game, out = {};
+    g.phase = 'break'; g.phaseT = 1e9; g.prepPaused = true;
+    const [idx, best] = window.near(cf, g);
+    const foe = (kind, s, hp = 1e9) => { const e = g.spawn(kind, null, 0, s); e.hp = e.maxHp = hp; e.speed = 0; e.armor = 0; return e; };
+    const run = (sec) => { for (let i = 0; i < sec * 30; i++) g.step(1 / 30); };
+    const clear = () => { g.grid.fill(null); g.enemies = []; g.pools = []; g.projs = []; g.recomputeConduits(); };
+    // Midas: a marked foe that dies pays extra gold
+    clear(); g.place(idx, 'Z', 3); const m = foe('blot', best); run(1.2); m.hp = 1; g.gold = 0; run(0.6);
+    out.midas = { gold: g.gold, base: m.gold, extra: g.stats.midasGold };
+    // Hexer: hexed foes take more damage
+    clear(); g.place(idx, 'Q', 1); const h = foe('blot', best); run(2);
+    const hp0 = h.hp; out.hex = { t: h.hexT, amt: h.hexAmt }; g.grid.fill(null); g.recomputeConduits(); g.damage(h, 100, 'R', false); out.hexDmg = hp0 - h.hp;
+    // Sunlance aims at the toughest foe in range
+    clear(); g.place(idx, 'U', 1); const weak = foe('blot', best, 1e6), tough = foe('shell', best + 0.3, 1e9); run(2);
+    out.lance = { weakHit: 1e6 - weak.hp, toughHit: 1e9 - tough.hp };
+    // Chrono freezes everything around it, bosses only briefly
+    clear(); g.place(idx, 'T', 1); const c1 = foe('blot', best), c2 = foe('king', best + 0.2); let s1 = 0, s2 = 0;
+    for (let i = 0; i < 120; i++) { g.step(1 / 30); s1 = Math.max(s1, c1.stunT); s2 = Math.max(s2, c2.stunT); }
+    out.chrono = [s1, s2];
+    // Nova grows with the waves it survives
+    clear(); const u = g.place(idx, 'N', 1); g.wave = 3; g.next = []; g.startWave(); g.queue = []; g.spawnPlan = []; cf.killAll(); g.phase = 'clear'; g.step(1 / 30);
+    out.nova = u.waves;
+    return out;
+  });
+  assert(r.midas.extra >= 3 && r.midas.gold >= r.midas.base + 3, 'Midas pays extra gold ' + JSON.stringify(r));
+  assert(r.hex.t > 0 && r.hex.amt > 0.1 && r.hexDmg > 110, 'Hexer: hexed foes take more ' + JSON.stringify(r));
+  assert(r.lance.toughHit > 0, 'Sunlance hits the toughest foe ' + JSON.stringify(r));
+  assert(r.chrono[0] >= 0.6 && r.chrono[1] > 0 && r.chrono[1] < 0.3, 'Chrono freeze, short on bosses ' + JSON.stringify(r));
+  assert(r.nova === 1, 'Nova counts waves ' + JSON.stringify(r));
+  assert(errors.length === 0, errors.join(' | '));
+  await ctx.close();
+});
+
+await test('v1.6 save: hidden block cleaned (unknown ids, duplicates, deck only owned, max 3), old v4 saves get an empty one', async () => {
+  for (const [hidden, check] of [
+    [undefined, (h) => h.owned.length === 0 && h.deck.length === 0],
+    [{ owned: ['Z', 'Z', 'X', 3, 'Q', 'U', 'T'], deck: ['T', 'N', 'Z', 'Q', 'U'] }, (h) => h.owned.join() === 'Z,Q,U,T' && h.deck.join() === 'T,Z,Q'],
+    ['junk', (h) => h.owned.length === 0 && h.deck.length === 0],
+  ]) {
+    const sv = { v: 4, shards: 10, upg: {}, settings: { music: true, sfx: true, lang: 'en' }, tutorialDone: true, best: 3, runs: 2, totalShards: 10, maps: {}, lastMap: 'ring', missions: [], daily: { date: '', best: 0, claimed: false, streak: 0, last: '' }, hints: {}, ...(hidden === undefined ? {} : { hidden }) };
+    const ctx = await browser.newContext({ locale: 'en-US', viewport: DESK });
+    await ctx.addInitScript(s => { if (!sessionStorage.getItem('seeded')) { sessionStorage.setItem('seeded', '1'); localStorage.setItem('chromaFrontier.save.v1', s); } }, JSON.stringify(sv));
+    const { page, errors } = await open({ ctx, fresh: false });
+    const h = await G(page, () => window.__cf.save.hidden);
+    assert(check(h), 'hidden cleaned ' + JSON.stringify([hidden, h]));
+    assert(errors.length === 0, errors.join(' | '));
+    await ctx.close();
+  }
+});
+
 await test('soak: 75s at 2x with bot merges, no errors, stable frame loop', async () => {
   const { page, errors, ctx } = await open({ query: '?nosdk=1&test=1' });
   await G(page, () => {
