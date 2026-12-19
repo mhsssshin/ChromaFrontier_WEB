@@ -403,3 +403,61 @@ body.kb .brk .intel .ix:not(.next) { display: none; }
 .deckcard img { width: 3em; height: 3em; }
 .deckcard .note { font-size: 0.7em; }
 .deckcard.on { border-color: #ffd84a; background: #ffd84a1c; box-shadow: 0 0 10px #ffd84a55; }
+
+/* v1.6.1 no scrollbars anywhere in the game (content still scrolls by wheel / touch) */
+* { scrollbar-width: none; -ms-overflow-style: none; }
+*::-webkit-scrollbar { display: none; width: 0; height: 0; }
+/* play-screen Ranking + Upgrades buttons: landscape = a 2x2 block under the market, portrait = small buttons stacked */
+#controls .row { display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: auto auto; grid-auto-flow: column; gap: 0.45em; }
+#controls .stack { display: contents; }
+.btn.sub { min-height: 2.2em; font-size: 0.85em; gap: 0.3em; background: linear-gradient(#4a4790, #36336e); position: relative; }
+.btn.grow .dot { display: none; position: absolute; top: 0.25em; right: 0.35em; width: 0.55em; height: 0.55em; border-radius: 50%; background: #ff5a7a; box-shadow: 0 0 6px #ff5a7a; }
+.btn.grow.ready .dot { display: block; }
+.port #controls .stack { display: flex; flex-direction: column; gap: 0.3em; flex: 1; min-width: 0; }
+.port #controls .stack .btn { flex: 1 1 auto; min-height: 0; }
+.port #controls .stack .btn.sub { flex: 0 0 auto; font-size: 0.75em; min-height: max(30px, 2.4em); padding: 0.15em 0.3em; }
+.port .s1 { order: 1; } .port .s2 { order: 3; }
+.port .btn.sub span:last-child:not(:first-child) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* compact settings row */
+.setrow { display: flex; flex-wrap: wrap; gap: 0.4em; justify-content: center; }
+.setchip { font: inherit; font-size: 0.9em; color: #fff; background: #ffffff10; border: 2px solid #ffffff22; border-radius: 999px; padding: 0.3em 0.8em; cursor: pointer; }
+.setchip b { font-weight: normal; color: #ffffff88; }
+.setchip.on b { color: #93ffb0; }
+/* growth sheets: wider with two columns where there is room */
+.growtabs { margin-top: 0.1em; }
+.upgrid { display: flex; flex-direction: column; gap: 0.35em; }
+@media (min-width: 760px) {
+  .sheet.wide { width: min(56em, 100%); }
+  .sheet.wide .upgrid, .sheet.wide .bpgrid { display: grid; grid-template-columns: 1fr 1fr; gap: 0.4em; }
+}
+/* growth sheet head: shards · tabs · close */
+.growhead { display: flex; align-items: center; gap: 0.5em; }
+.growhead .gem { display: flex; align-items: center; gap: 0.25em; color: #d9c8ff; font-size: 1.1em; min-width: 3.5em; }
+.growhead .growtabs { flex: 1; justify-content: center; margin: 0; }
+.xbtn { font: inherit; font-size: 1.1em; width: 2em; height: 2em; flex: none; border-radius: 50%; border: 2px solid #ffffff33; background: #ffffff12; color: #fff; cursor: pointer; }
+.xbtn:hover { background: #ffffff22; }
+.upg.bp .cards { margin-left: 0.3em; }
+.pgrid { display: flex; flex-direction: column; gap: 0.6em; }
+.pcol { display: flex; flex-direction: column; gap: 0.6em; min-width: 0; }
+@media (min-width: 760px) {
+  .sheet.pausesheet { width: min(60em, 100%); }
+  .pgrid { display: grid; grid-template-columns: 1fr 1fr; gap: 0.8em; align-items: start; }
+}
+@media (min-width: 1100px) { .sheet.wide .bpgrid { grid-template-columns: 1fr 1fr 1fr; } }
+/* short landscape screens (phones on their side): tighter sheets */
+@media (max-height: 500px) {
+  .sheet { padding: 0.6em 0.8em; gap: 0.4em; }
+  .sheet h2 { margin: 0; font-size: 1.3em; }
+  .upg { padding: 0.25em 0.5em; }
+  .upg .btn { min-height: 2.1em; }
+  .pausesheet .btnrow .btn { min-height: 2.3em; }
+  .pausesheet .mission { padding-top: 0.1em; padding-bottom: 0.1em; }
+}
+.upg.bp .note.cards, .upg.bp .nm > .note { display: inline; }
+@media (max-height: 700px) and (max-width: 600px) {
+  .sheet { padding: 0.7em 0.8em; gap: 0.45em; }
+  .upg { padding: 0.25em 0.5em; }
+  .upg .btn { min-height: 2.1em; }
+  .upg.bp img { width: 1.8em; height: 1.8em; }
+}
+@media (pointer: coarse) { .btn.sub { min-height: 30px; } }

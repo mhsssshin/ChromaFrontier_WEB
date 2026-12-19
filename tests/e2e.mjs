@@ -2131,7 +2131,7 @@ await test('v1.6 modes: mode badge from wave 2 + one-time hint, pause lists the 
 
 await test('v1.6 hidden towers: shard unlock, auto-deck up to 3, pick 3 of 5 (kept), summons/market bring them, merge only with themselves, not in the Daily', async () => {
   const { page, errors, ctx } = await open({});
-  await G(page, () => { const cf = window.__cf; cf.save.tutorialDone = true; cf.save.shards = 5000; cf.newRun({ map: 'ring' }); cf.S.mode = 'pause'; cf.showUpgrades(); });
+  await G(page, () => { const cf = window.__cf; cf.save.tutorialDone = true; cf.save.shards = 5000; cf.newRun({ map: 'ring' }); cf.S.mode = 'pause'; cf.showHidden(); });
   const shop = await G(page, () => [...document.querySelectorAll('#sheet [data-h]')].map(b => ({ c: b.dataset.h, dis: b.disabled })));
   assert(shop.length === 5 && shop.every(b => !b.dis), 'five hidden towers for sale ' + JSON.stringify(shop));
   await page.click('#sheet [data-h=Z]');
@@ -2227,6 +2227,57 @@ await test('v1.6 save: hidden block cleaned (unknown ids, duplicates, deck only 
     const { page, errors } = await open({ ctx, fresh: false });
     const h = await G(page, () => window.__cf.save.hidden);
     assert(check(h), 'hidden cleaned ' + JSON.stringify([hidden, h]));
+    assert(errors.length === 0, errors.join(' | '));
+    await ctx.close();
+  }
+});
+
+
+await test('v1.6.1 play-screen Upgrades + Ranking buttons: open from play (game pauses), tabs, close resumes, U/L keys, ready dot; no scrollbar and every menu sheet fits (1280x720, 390x844, 360x640, 844x390)', async () => {
+  for (const [viewport, locale] of [[DESK, 'en-US'], [{ width: 390, height: 844 }, 'ko-KR'], [{ width: 360, height: 640 }, 'en-US'], [{ width: 844, height: 390 }, 'ko-KR']]) {
+    const touch = viewport !== DESK;
+    const { page, errors, ctx } = await open({ viewport, touch, locale });
+    await G(page, () => { const cf = window.__cf; cf.save.tutorialDone = true; cf.save.shards = 10; cf.newRun({ map: 'ring' }); });
+    await page.waitForTimeout(300);
+    const btns = await G(page, () => ['btnGrow', 'btnRank', 'btnSpeed', 'btnJoker', 'btnSummon'].map(id => { const r = document.getElementById(id).getBoundingClientRect(); const el = document.getElementById(id); return { id, w: r.width, h: r.height, l: r.left, r: r.right, t: r.top, b: r.bottom, over: el.scrollWidth - el.clientWidth }; }));
+    const ov = []; for (let i = 0; i < btns.length; i++) for (let j = i + 1; j < btns.length; j++) { const a = btns[i], c = btns[j]; if (a.l < c.r - 0.5 && c.l < a.r - 0.5 && a.t < c.b - 0.5 && c.t < a.b - 0.5) ov.push(a.id + '/' + c.id); }
+    assert(btns.every(b => b.w >= 40 && b.h >= 29.5 && b.r <= viewport.width + 0.5 && b.b <= viewport.height + 0.5 && b.over <= 1) && ov.length === 0, 'buttons visible, on screen, no overlap ' + JSON.stringify([viewport, btns, ov]));
+    // ready dot follows what can be bought
+    assert(!(await G(page, () => document.getElementById('btnGrow').classList.contains('ready'))), 'no dot with 10 shards');
+    await G(page, () => { window.__cf.save.shards = 500; });
+    await page.waitForTimeout(400);
+    assert(await G(page, () => document.getElementById('btnGrow').classList.contains('ready')), 'dot with 500 shards');
+    await page.screenshot({ path: `${SHOTS}/v161_play_${viewport.width}x${viewport.height}.png` });
+    // Upgrades from play -> pause, tabs, every sheet fits, close resumes
+    await page.click('#btnGrow');
+    const sizes = {};
+    const fit = () => G(page, () => { const s = document.getElementById('sheet'), r = s.getBoundingClientRect(); return { fit: s.scrollHeight <= s.clientHeight + 1 && s.scrollWidth <= s.clientWidth + 1, inView: r.top >= -0.5 && r.bottom <= innerHeight + 0.5, mode: window.__cf.S.mode }; });
+    sizes.upg = await fit();
+    for (const k of ['bp', 'hid', 'upg']) { await page.click(`#sheet [data-gt=${k}]`); sizes[k] = await fit(); }
+    await page.screenshot({ path: `${SHOTS}/v161_grow_${viewport.width}x${viewport.height}.png` });
+    await page.click('#sheet [data-a=back]');
+    const back = await G(page, () => ({ mode: window.__cf.S.mode, open: !document.getElementById('modal').classList.contains('hidden') }));
+    await page.click('#btnRank');
+    await page.waitForSelector('#lbList');
+    sizes.rank = await fit();
+    await page.click('#sheet [data-a=back]');
+    await G(page, () => window.__cf.openPause());
+    sizes.pause = await fit();
+    await page.screenshot({ path: `${SHOTS}/v161_pause_${viewport.width}x${viewport.height}.png` });
+    await page.click('#sheet [data-a=resume]');
+    assert(Object.values(sizes).every(x => x.fit && x.inView && x.mode === 'pause') && back.mode === 'play' && !back.open, 'menus pause the game, fit without scrolling, close resumes ' + JSON.stringify([viewport, sizes, back]));
+    // no visible scrollbar anywhere: scrollbar styles hide them on every element
+    const sb = await G(page, () => { const s = document.getElementById('sheet'); const cs = getComputedStyle(s); return { w: cs.scrollbarWidth, page: document.documentElement.scrollHeight <= innerHeight && document.documentElement.scrollWidth <= innerWidth }; });
+    assert(sb.w === 'none' && sb.page, 'scrollbars hidden, page never scrolls ' + JSON.stringify(sb));
+    if (!touch) {
+      await page.keyboard.press('KeyU');
+      const u = await G(page, () => ({ mode: window.__cf.S.mode, tab: document.querySelector('#sheet [data-gt=upg].on') !== null }));
+      await page.click('#sheet [data-a=back]');
+      await page.keyboard.press('KeyL');
+      const l = await G(page, () => ({ mode: window.__cf.S.mode, lb: !!document.getElementById('lbList') }));
+      await page.click('#sheet [data-a=back]');
+      assert(u.mode === 'pause' && u.tab && l.mode === 'pause' && l.lb, 'U / L keys ' + JSON.stringify([u, l]));
+    }
     assert(errors.length === 0, errors.join(' | '));
     await ctx.close();
   }

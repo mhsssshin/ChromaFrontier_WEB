@@ -260,6 +260,9 @@ function buildStaticUI() {
   renderRecipes();
   renderButtons();
   $('btnPause').onclick = () => { click(); openPause(); };
+  // v1.6.1 growth menus and the ranking are one tap away during play (the game pauses while they are open)
+  $('btnGrow').onclick = () => { click(); openFromPlay(back => showUpgrades(back)); };
+  $('btnRank').onclick = () => { click(); openFromPlay(back => showLeaderboard(back, curMode())); };
   // v1.6 mode badge: opens the pause sheet, whose top line lists the other maps and the Daily
   $('btnMode').onclick = () => { click(); $('btnMode').classList.remove('pulse'); openPause(); };
   $('btnMute').onclick = () => {
@@ -327,6 +330,10 @@ function renderButtons() {
   $('btnJoker').title = `${t('joker')} — ${t('jokerDesc')}`;
   $('btnPause').innerHTML = '<i class="ic ic-pause"></i>';
   $('btnSpeed').title = t('speed') + ' (F)';
+  $('btnGrow').innerHTML = `<i class="ic ic-up"></i><span>${t('upgrades')}</span><i class="dot"></i>`;
+  $('btnGrow').title = `${t('upgrades')} · ${t('blueprints')} · ${t('hiddenTitle')} (U)`;
+  $('btnRank').innerHTML = `<span>🏆</span><span>${t('lbShort')}</span>`;
+  $('btnRank').title = t('lbTitle') + ' (L)';
   $('btnSummon').title = t('summon') + ' (4 / S)';
   renderKeyHints();
   $('btnSkipTut').textContent = t('skip') + ' ✕';
@@ -389,6 +396,7 @@ function updateHUD(force = false) {
     if (game.coreHp < lastCore) { el.classList.remove('hit'); void (el as HTMLElement).offsetWidth; el.classList.add('hit'); }
     $('coreTxt').textContent = `${game.coreHp}/${game.coreMax}`; lastCore = game.coreHp;
   }
+  $('btnGrow').classList.toggle('ready', growReady());
   const sc = $('sumCost'); if (sc) sc.textContent = String(game.summonCost());
   const jc = $('jokCost'); if (jc) jc.textContent = String(game.jokerCost());
   ($('btnSummon') as HTMLButtonElement).disabled = !game.canSummon() || S.mode !== 'play';
@@ -654,6 +662,8 @@ function bindInput() {
       else if (e.code === 'KeyF') { click(); cycleSpeed(); }
       else if (e.code === 'KeyN') game.skipBreak();
       else if (e.code === 'KeyP') openPause();
+      else if (e.code === 'KeyU') openFromPlay(back => showUpgrades(back));
+      else if (e.code === 'KeyL') openFromPlay(back => showLeaderboard(back, curMode()));
     } else if (S.mode === 'pause' && (e.code === 'KeyP' || (e.code === 'Space' && pauseShowing))) resumePlay();
     if (e.code === 'KeyM') $('btnMute').click();
   });
@@ -787,6 +797,7 @@ let pauseShowing = false;
 function openModal(html: string, bind: (sheet: HTMLElement) => void) {
   const m = $('modal'), sh = $('sheet');
   pauseShowing = false;
+  sh.className = 'sheet';
   sh.innerHTML = html;
   m.classList.remove('hidden');
   $('app').classList.add('modal-open');
@@ -794,6 +805,19 @@ function openModal(html: string, bind: (sheet: HTMLElement) => void) {
   sh.scrollTop = 0;
 }
 function closeModal(all = false) { $('modal').classList.add('hidden'); $('app').classList.remove('modal-open'); if (all) S.modalStack = []; }
+/** open a menu sheet straight from play: the game pauses, its Back button resumes the run */
+function openFromPlay(show: (back: () => void) => void) {
+  if (S.mode !== 'play' || S.adActive || !game || game.over) return;
+  S.mode = 'pause'; refreshGameplay(); hideTip();
+  vs.drag = null; vs.selected = -1;
+  show(() => resumePlay());
+}
+/** something in the growth menus can be bought right now (dot on the play-screen button) */
+function growReady(): boolean {
+  if (UPGRADES.some(u => (save.upg[u.id] || 0) < u.max && save.shards >= upgCost(u, save.upg[u.id] || 0))) return true;
+  if (HIDDEN.some(h => !save.hidden.owned.includes(h.col) && save.shards >= h.cost)) return true;
+  return BLUEPRINTS.some(c => { const b = save.blueprints[c]; return !!b && b.lv < BP_MAX && b.cards >= BP_CARDS[b.lv - 1] && save.shards >= bpShardCost(b.lv); });
+}
 function openPause() {
   if (S.mode !== 'play' || S.adActive) return;
   S.mode = 'pause'; refreshGameplay(); hideTip();
@@ -802,13 +826,16 @@ function openPause() {
 function showPause() {
   openModal(`<h2>${t('paused')}</h2>
     <button class="btn wide gold" data-a="resume"><i class="ic ic-play"></i>${t('resume')}</button>
+    <div class="pgrid"><div class="pcol">
     ${modeLineHTML()}
     ${goalBadgeHTML()}
     ${missionsHTML()}
+    </div><div class="pcol">
     ${settingsHTML()}
     <div class="btnrow"><button class="btn" data-a="upg"><i class="ic ic-up"></i>${t('upgrades')}</button><button class="btn" data-a="bp">📘 ${t('blueprints')}</button><button class="btn" data-a="rank">🏆 ${t('lbTitle')}</button>${questBtnHTML()}<button class="btn danger" data-a="restart"><i class="ic ic-reroll"></i>${t('restart')}</button></div>
-    <button class="btn wide giveup" data-a="giveup"><i class="ic ic-map"></i>${t('giveUp')}</button>`,
+    <button class="btn wide giveup" data-a="giveup"><i class="ic ic-map"></i>${t('giveUp')}</button></div></div>`,
     (sh) => {
+      sh.classList.add('pausesheet');
       bindSettings(sh, showPause);
       sh.querySelector<HTMLElement>('[data-a=rank]')!.onclick = () => { click(); showLeaderboard(showPause, curMode()); };
       sh.querySelector<HTMLElement>('[data-a=quests]')!.onclick = () => { click(); showQuests(showPause); };
@@ -830,10 +857,9 @@ function showPause() {
 }
 function resumePlay() { closeModal(); S.mode = 'play'; refreshGameplay(); }
 function settingsHTML() {
-  const tg = (k: string, on: boolean) => `<div class="toggle"><span>${t(k)}</span><button class="btn small" data-t="${k}">${on ? t('on') : t('off')}</button></div>`;
-  return `${tg('music', save.settings.music)}${tg('sfx', save.settings.sfx)}
-    <div class="toggle"><span>${t('language')}</span><button class="btn small" data-t="lang">${getLang() === 'en' ? 'English' : '한국어'}</button></div>
-    ${holidayOn() || save.holiday.claimed ? tg('holidaySkin', save.settings.holidaySkin !== false) : ''}`;
+  // v1.6.1: one compact row of setting chips, so the pause sheet fits without scrolling
+  const tg = (k: string, ic: string, on: boolean) => `<button class="setchip${on ? ' on' : ''}" data-t="${k}">${ic} ${t(k)} <b>${on ? t('on') : t('off')}</b></button>`;
+  return `<div class="setrow">${tg('music', '🎵', save.settings.music)}${tg('sfx', '🔊', save.settings.sfx)}<button class="setchip on" data-t="lang">🌐 <b>${getLang() === 'en' ? 'English' : '한국어'}</b></button>${holidayOn() || save.holiday.claimed ? tg('holidaySkin', '🎄', save.settings.holidaySkin !== false) : ''}</div>`;
 }
 function bindSettings(sh: HTMLElement, reopen: () => void) {
   sh.querySelectorAll<HTMLElement>('[data-t]').forEach(b => b.onclick = () => {
@@ -846,6 +872,26 @@ function bindSettings(sh: HTMLElement, reopen: () => void) {
     AUDIO.apply(); writeSave(); refreshMute(); updateHUD(true); reopen();
   });
 }
+/** tab strip shared by the three growth sheets (Upgrades · Blueprints · Hidden towers) */
+function growTabsHTML(on: 'upg' | 'bp' | 'hid') {
+  const tab = (k: string, label: string) => `<button class="lbtab${k === on ? ' on' : ''}" data-gt="${k}">${label}</button>`;
+  return `<div class="growhead"><span class="gem"><i class="ic ic-gem"></i><b id="gemCount">${save.shards}</b></span><div class="lbtabs growtabs">${tab('upg', `⬆ ${t('upgrades')}`)}${tab('bp', `📘 ${t('blueprints')}`)}${tab('hid', `✦ ${t('hiddenShort')}`)}</div><button class="xbtn" data-a="back" aria-label="${t('close')}">✕</button></div>`;
+}
+function bindGrowTabs(sh: HTMLElement, back: () => void) {
+  sh.classList.add('wide');
+  sh.querySelectorAll<HTMLElement>('[data-gt]').forEach(b => b.onclick = () => {
+    click();
+    const k = b.dataset.gt;
+    if (k === 'upg') showUpgrades(back); else if (k === 'bp') showBlueprints(back); else showHidden(back);
+  });
+}
+function showHidden(back: () => void) {
+  openModal(`${growTabsHTML('hid')}${hiddenShopHTML()}<div class="note">${t('nextRun')}</div>`, (sh) => {
+    bindGrowTabs(sh, back);
+    bindHiddenShop(sh, () => showHidden(back));
+    sh.querySelector<HTMLElement>('[data-a=back]')!.onclick = () => { click(); back(); };
+  });
+}
 function showUpgrades(back: () => void) {
   const rows = UPGRADES.map(u => {
     const lvl = save.upg[u.id] || 0;
@@ -856,10 +902,8 @@ function showUpgrades(back: () => void) {
     return `<div class="upg"><i class="ic ic-up" style="font-size:1.4em"></i><div class="nm">${name}<div class="pips">${pips}</div></div>
       <button class="btn gold" data-u="${u.id}" ${maxed || save.shards < cost ? 'disabled' : ''}>${maxed ? t('max') : `<i class="ic ic-gem"></i>${cost}`}</button></div>`;
   }).join('');
-  openModal(`<h2>${t('upgrades')}</h2><div class="gemline"><i class="ic ic-gem"></i><b id="gemCount">${save.shards}</b></div>${rows}
-    ${hiddenShopHTML()}
-    <div class="note">${t('nextRun')}</div><button class="btn wide" data-a="back">${t('back')}</button>`, (sh) => {
-    bindHiddenShop(sh, () => showUpgrades(back));
+  openModal(`${growTabsHTML('upg')}<div class="upgrid">${rows}</div><div class="note">${t('nextRun')}</div>`, (sh) => {
+    bindGrowTabs(sh, back);
     sh.querySelectorAll<HTMLElement>('[data-u]').forEach(b => b.onclick = () => {
       const u = UPGRADES.find(x => x.id === b.dataset.u)!;
       const lvl = save.upg[u.id] || 0, cost = upgCost(u, lvl);
@@ -1662,7 +1706,7 @@ function exposeTestHooks() {
     get holiday() { return { on: holidayOn(), days: holidayDays(), allDays: [...save.holiday.days], claimed: save.holiday.claimed, skin: R.winter, frame: R.holidayFrame, snow: R.snowCount }; },
     holidayInSeason, holidayCredit, applyHolidaySkin,
     // v1.6
-    data: { ENEMY, HIDDEN, cellCenter }, deckCols, openPause, showUpgrades: () => showUpgrades(() => closeModal()), confirmGiveUp: () => confirmGiveUp(() => closeModal()),
+    data: { ENEMY, HIDDEN, cellCenter }, deckCols, openPause, showHidden: () => showHidden(() => closeModal()), growReady, showUpgrades: () => showUpgrades(() => closeModal()), confirmGiveUp: () => confirmGiveUp(() => closeModal()),
   };
 }
 
@@ -1861,7 +1905,7 @@ function hiddenShopHTML(): string {
     return `<div class="upg hid"><img class="hicon" src="${icon(h.col)}" alt=""><div class="nm"><span style="color:${HEX[h.col]}">${t('n_' + h.col)}</span><div class="note">${t('t_' + h.col)}</div></div>
       <button class="btn${own ? '' : ' gold'}" data-h="${h.col}" ${own || save.shards < h.cost ? 'disabled' : ''}>${own ? '✓' : `<i class="ic ic-gem"></i>${h.cost}`}</button></div>`;
   }).join('');
-  return `<h3 class="hidhead">✦ ${t('hiddenTitle')}</h3><div class="note">${tf('hiddenDesc', { n: HIDDEN_DECK })}</div>${rows}`;
+  return `<div class="note">${tf('hiddenDesc', { n: HIDDEN_DECK })}</div><div class="upgrid">${rows}</div>`;
 }
 function bindHiddenShop(sh: HTMLElement, reopen: () => void) {
   sh.querySelectorAll<HTMLElement>('[data-h]').forEach(b => b.onclick = () => {
@@ -1976,13 +2020,12 @@ function showBlueprints(back: () => void) {
     const cost = bpShardCost(b.lv);
     const can = !maxed && b.cards >= need && save.shards >= cost;
     const pct = maxed ? 100 : Math.min(100, Math.round(100 * b.cards / need));
-    return `<div class="upg bp${b.lv >= 10 ? ' l10' : b.lv >= 5 ? ' l5' : ''}"><img src="${unitIcon(c)}" alt=""><div class="nm">${t('n_' + c)} <span class="lv">Lv.${b.lv}</span> <span class="note">+${Math.round((b.lv - 1) * BP_STEP * 100)}%</span>
-      <div class="bar"><i style="width:${pct}%"></i></div><div class="note">${maxed ? t('max') : `${b.cards}/${need} ${t('bpCards')}`}</div></div>
+    return `<div class="upg bp${b.lv >= 10 ? ' l10' : b.lv >= 5 ? ' l5' : ''}"><img src="${unitIcon(c)}" alt=""><div class="nm">${t('n_' + c)} <span class="lv">Lv.${b.lv}</span> <span class="note">+${Math.round((b.lv - 1) * BP_STEP * 100)}%</span> <span class="note cards">${maxed ? t('max') : `${b.cards}/${need} ${t('bpCards')}`}</span>
+      <div class="bar"><i style="width:${pct}%"></i></div></div>
       <button class="btn gold" data-bp="${c}" ${can ? '' : 'disabled'}>${maxed ? t('max') : `${t('bpUp')} <i class="ic ic-gem"></i>${cost}`}</button></div>`;
   }).join('');
-  openModal(`<h2>📘 ${t('blueprints')}</h2><div class="gemline"><i class="ic ic-gem"></i><b>${save.shards}</b></div>
-    <div class="note">${t('bpDesc')}</div><div class="bpgrid">${rows}</div>
-    <div class="note">${t('nextRun')}</div><button class="btn wide" data-a="back">${t('back')}</button>`, (sh) => {
+  openModal(`${growTabsHTML('bp')}<div class="note">${t('bpDesc')} ${t('nextRun')}</div><div class="bpgrid">${rows}</div>`, (sh) => {
+    bindGrowTabs(sh, back);
     sh.querySelectorAll<HTMLElement>('[data-bp]').forEach(btn => btn.onclick = () => {
       const c = btn.dataset.bp!;
       const b = save.blueprints[c];

@@ -5,7 +5,7 @@ A web merge-defense game built for **CrazyGames**: summon primary-color elementa
 It is a web reimagining of the original *Chroma Frontier* (R/B/Y element identity, 2nd-color fusion, white/black ultimates). It uses that project's own art and the OFL-licensed Jua font.
 
 - Plain TypeScript + Canvas 2D, bundled with Vite. No game framework.
-- **Build: 10 files, ~713 KB** (zip ~561 KB). Initial download is far below the 20 MB mobile limit.
+- **Build: 10 files, ~718 KB** (zip ~562 KB). Initial download is far below the 20 MB mobile limit.
 - CrazyGames **HTML5 SDK v3**: loading/gameplay events, happytime, midgame + rewarded ads, Data-module saves, `muteAudio` setting, locale.
 - Desktop + mobile, landscape + portrait, mouse/touch/keyboard, inside an iframe.
 
@@ -14,6 +14,18 @@ It is a web reimagining of the original *Chroma Frontier* (R/B/Y element identit
 | ![](docs/screens/desktop_gameplay_crests.jpg) | ![](docs/screens/desktop_skill_pick.jpg) | ![](docs/screens/mobile_portrait_390x844.jpg) |
 | **Maps + Daily Challenge** | **Chroma Shifter boss** | **Game over: cause, missions, unlocks** |
 | ![](docs/screens/desktop_maps_daily.jpg) | ![](docs/screens/desktop_boss_shifter.jpg) | ![](docs/screens/mobile_game_over.jpg) |
+
+## v1.6.1 (growth menus and ranking from the play screen, no scrollbars)
+
+- **Play-screen buttons**: **⬆ Upgrades** and **🏆 Ranking** sit under Speed / Joker in the control panel. On phones they are small buttons stacked over Speed and Joker, at least 30 px tall on touch.
+  - Either one pauses the run. Closing the sheet (✕ / Back) resumes it.
+  - Keys: `U` opens Upgrades, `L` opens Ranking.
+  - A red dot on Upgrades shows that a meta upgrade, blueprint level or hidden tower can be bought.
+- **Growth sheets**: Upgrades, Blueprints and Hidden towers are one sheet with three tabs. The shard count and a ✕ sit in the tab row. On screens at least 760 px wide the lists run in two columns, and Blueprints use three columns from 1100 px.
+- **No scrollbars**: every scrollbar in the game is hidden (`scrollbar-width: none` and `::-webkit-scrollbar`).
+  - The menu sheets are laid out to fit without scrolling at 1280×720, 390×844, 360×640 and 844×390.
+  - The pause sheet uses two columns on wide screens and one compact row of setting chips.
+  - Blueprint rows are one line shorter, and short landscape screens get tighter spacing.
 
 ## v1.6.0 (boss tempo, color roles, 60 s wave clock, mode switch, hidden towers)
 
@@ -140,7 +152,7 @@ It is a web reimagining of the original *Chroma Frontier* (R/B/Y element identit
 ```bash
 npm install
 npm run dev          # http://localhost:5173  (real SDK runs in "local" mode on localhost)
-npm run build        # typecheck -> dist/ -> release/chroma-frontier-web-v1.6.0.zip
+npm run build        # typecheck -> dist/ -> release/chroma-frontier-web-v1.6.1.zip
 npm test             # headless Playwright QA against dist/ (needs `npx playwright install chromium`)
 npm run balance      # bots play the real simulation (casual + reasonable), prints the wave distribution per meta level/map
 ```
@@ -218,7 +230,7 @@ Technical (verified, see `tests/QA_CHECKLIST.md`):
 - [x] Pause on tab hide / blur, plus an iOS `AudioContext.resume()` on `touchend`.
 
 What **you** need to do in the [Developer Portal](https://developer.crazygames.com/):
-1. Create the game → upload `release/chroma-frontier-web-v1.6.0.zip` as **HTML5** (index.html at the zip root) or the single-file build `release/chroma-frontier-single.html` (built with `python3 scripts/bundle_single.py dist`).
+1. Create the game → upload `release/chroma-frontier-web-v1.6.1.zip` as **HTML5** (index.html at the zip root) or the single-file build `release/chroma-frontier-single.html` (built with `python3 scripts/bundle_single.py dist`).
 2. Settings: orientation **both**, mobile **yes**; **Progress save: "Yes, using the Data module"**.
 3. Paste the description/controls/tags from `store_assets/listing.md`; upload the 3 covers (1920×1080, 800×1200, 800×800) and the 2 preview videos (`preview_landscape_1920x1080.mp4`, `preview_portrait_1080x1620.mp4`).
 4. Record 2 preview videos (15–20 s, no sound, no cursor): landscape 1080p 16:9 and portrait 1080p 2:3. Tip: play at 1.5x, show a merge → fusion → boss kill → skill pick.
