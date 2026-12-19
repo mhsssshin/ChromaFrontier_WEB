@@ -1347,6 +1347,8 @@ function toast(msg: string, ms = 2700) {
 let last = performance.now();
 let hudT = 0;
 function frame(now: number) {
+  // v1.6.1: the next frame is booked first, so one bad draw can never freeze the game
+  requestAnimationFrame(frame);
   const dt = Math.min(0.05, (now - last) / 1000);
   last = now;
   const running = S.mode === 'play' && !S.adActive && !S.focusLost;
@@ -1389,7 +1391,6 @@ function frame(now: number) {
   R.draw(game, vs, running ? dt : dt * 0.25);
   hudT -= dt;
   if (hudT <= 0 || hudDirty) { hudT = 0.1; hudDirty = false; updateHUD(); }
-  requestAnimationFrame(frame);
 }
 function handleEvent(ev: Ev) {
   R.consume(ev, game);

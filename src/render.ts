@@ -112,7 +112,8 @@ export class Renderer {
   // ---------------- enemy sprites ----------------
   buildEnemySprites() {
     const kinds: EnemyKind[] = ENEMY_KINDS;
-    const cols: Col[] = ['R', 'B', 'Y', 'O', 'G', 'P', 'W', 'K'];
+    // v1.6.1 fix: hidden towers paint the foes they hit too (a missing tint sprite froze the frame loop)
+    const cols: Col[] = ['R', 'B', 'Y', 'O', 'G', 'P', 'W', 'K', 'Z', 'Q', 'U', 'T', 'N'];
     for (const k of kinds) {
       const grey = document.createElement('canvas'); grey.width = grey.height = ENEMY_SPR;
       drawEnemyShape(grey.getContext('2d')!, k, ENEMY_SPR);
@@ -964,9 +965,10 @@ export class Renderer {
       g.fillStyle = rg; g.beginPath(); g.arc(x, y - hv * 0.1, size * 0.8, 0, 7); g.fill();
       g.drawImage(this.enemySpr[e.kind + e.aff], x - wv / 2, y - hv * 0.6, wv, hv);
     } else g.drawImage(this.enemySpr[e.kind], x - wv / 2, y - hv * 0.6, wv, hv);
-    if (e.tint && e.tintAmt > 0.02 && e.kind !== 'shifter') {
+    const tintSpr = e.tint ? this.enemySpr[e.kind + e.tint] : undefined;
+    if (tintSpr && e.tintAmt > 0.02 && e.kind !== 'shifter') {
       g.globalAlpha = Math.min(1, e.tintAmt);
-      g.drawImage(this.enemySpr[e.kind + e.tint], x - wv / 2, y - hv * 0.6, wv, hv);
+      g.drawImage(tintSpr, x - wv / 2, y - hv * 0.6, wv, hv);
       g.globalAlpha = 1;
     }
     if (e.hitT > 0.02) {

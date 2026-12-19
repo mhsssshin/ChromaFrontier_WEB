@@ -2283,6 +2283,22 @@ await test('v1.6.1 play-screen Upgrades + Ranking buttons: open from play (game 
   }
 });
 
+
+await test('v1.6.1 fix: each hidden tower fights on the live screen (foes painted in its color) with no error and the frame loop never stops', async () => {
+  const { page, errors, ctx } = await open({ viewport: DESK });
+  for (const col of ['Z', 'Q', 'U', 'T', 'N']) {
+    await G(page, (c) => { const cf = window.__cf; cf.save.tutorialDone = true; cf.newRun({ map: 'ring' }); const g = cf.game; for (const i of [6, 7, 8, 11, 12, 13, 16, 17, 18]) g.place(i, c, 3); g.wave = 3; g.phaseT = 0; }, col);
+    const t0 = await G(page, () => window.__cf.game.time);
+    // a tough foe already painted in the tower's color: the exact draw path that froze in v1.6.0
+    const painted = await G(page, (c) => { const g = window.__cf.game; const e = g.spawn('blot', null, 0, 1); e.hp = e.maxHp = 1e9; e.tint = c; e.tintAmt = 1; return true; }, col);
+    await page.waitForTimeout(2000);
+    const r = await G(page, () => ({ t: window.__cf.game.time, spr: Object.keys(window.__cf.R.enemySpr).filter(k => /^blot[ZQUTN]$/.test(k)).length }));
+    assert(painted && r.t - t0 > 1.5 && r.spr === 5, `${col}: foes painted, sim keeps running ` + JSON.stringify([painted, r.t - t0, r.spr]));
+  }
+  assert(errors.length === 0, errors.join(' | '));
+  await ctx.close();
+});
+
 await test('soak: 75s at 2x with bot merges, no errors, stable frame loop', async () => {
   const { page, errors, ctx } = await open({ query: '?nosdk=1&test=1' });
   await G(page, () => {

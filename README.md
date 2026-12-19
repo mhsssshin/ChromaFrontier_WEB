@@ -15,6 +15,14 @@ It is a web reimagining of the original *Chroma Frontier* (R/B/Y element identit
 | **Maps + Daily Challenge** | **Chroma Shifter boss** | **Game over: cause, missions, unlocks** |
 | ![](docs/screens/desktop_maps_daily.jpg) | ![](docs/screens/desktop_boss_shifter.jpg) | ![](docs/screens/mobile_game_over.jpg) |
 
+## v1.6.2 (hotfix: hidden towers froze the game)
+
+- **Fix**: a foe hit by a hidden tower (Midas, Hexer, Sunlance, Chrono, Nova) is painted in that tower's colour, but those five colours had no tinted enemy sprite. `drawEnemy` threw on the missing sprite, and because the next frame was only booked after drawing, the whole game froze.
+  - The five colours now get tinted sprites.
+  - A missing sprite is skipped instead of drawn.
+  - The frame loop books its next frame first, so one bad draw can never stop the game again.
+- New e2e `v1.6.1 fix: each hidden tower fights on the live screen …`. It puts all five hidden towers in a live run with a foe painted in their colour; the frame loop keeps running and no errors are logged.
+
 ## v1.6.1 (growth menus and ranking from the play screen, no scrollbars)
 
 - **Play-screen buttons**: **⬆ Upgrades** and **🏆 Ranking** sit under Speed / Joker in the control panel. On phones they are small buttons stacked over Speed and Joker, at least 30 px tall on touch.
@@ -152,7 +160,7 @@ It is a web reimagining of the original *Chroma Frontier* (R/B/Y element identit
 ```bash
 npm install
 npm run dev          # http://localhost:5173  (real SDK runs in "local" mode on localhost)
-npm run build        # typecheck -> dist/ -> release/chroma-frontier-web-v1.6.1.zip
+npm run build        # typecheck -> dist/ -> release/chroma-frontier-web-v1.6.2.zip
 npm test             # headless Playwright QA against dist/ (needs `npx playwright install chromium`)
 npm run balance      # bots play the real simulation (casual + reasonable), prints the wave distribution per meta level/map
 ```
@@ -230,7 +238,7 @@ Technical (verified, see `tests/QA_CHECKLIST.md`):
 - [x] Pause on tab hide / blur, plus an iOS `AudioContext.resume()` on `touchend`.
 
 What **you** need to do in the [Developer Portal](https://developer.crazygames.com/):
-1. Create the game → upload `release/chroma-frontier-web-v1.6.1.zip` as **HTML5** (index.html at the zip root) or the single-file build `release/chroma-frontier-single.html` (built with `python3 scripts/bundle_single.py dist`).
+1. Create the game → upload `release/chroma-frontier-web-v1.6.2.zip` as **HTML5** (index.html at the zip root) or the single-file build `release/chroma-frontier-single.html` (built with `python3 scripts/bundle_single.py dist`).
 2. Settings: orientation **both**, mobile **yes**; **Progress save: "Yes, using the Data module"**.
 3. Paste the description/controls/tags from `store_assets/listing.md`; upload the 3 covers (1920×1080, 800×1200, 800×800) and the 2 preview videos (`preview_landscape_1920x1080.mp4`, `preview_portrait_1080x1620.mp4`).
 4. Record 2 preview videos (15–20 s, no sound, no cursor): landscape 1080p 16:9 and portrait 1080p 2:3. Tip: play at 1.5x, show a merge → fusion → boss kill → skill pick.
