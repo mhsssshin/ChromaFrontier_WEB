@@ -110,6 +110,7 @@ const EN = {
   deck: 'Hidden deck', change: 'Change', deckPick: 'Pick {n} for your next runs', deckDaily: 'Not in the Daily', ok: 'OK',
   giveUp: 'Give up · pick mode/map', giveUpTitle: 'Give up this run?', giveUpDesc: 'Shards up to wave {w} are banked, then pick a mode or map.', giveUpYes: 'Give up',
   pickMode: 'Pick a mode', nowPlaying: 'Playing', modesHint: '🗺 Other maps & the Daily Challenge: tap the mode badge (top)',
+  speedNudge: '⏩ Try 2× speed to play faster', goldLoop: '💰 Gold from kills! Summon again to power up', earlyCall: 'Early call',
   hiddenShort: 'Hidden', lbShort: 'Ranking',
   timeUp: 'TIME UP · next wave!', timeUpHint: 'Waves last 60 s (boss 78 s) — then the next one rolls in on top',
 };
@@ -223,6 +224,7 @@ const KO: Dict = {
   deck: '히든 덱', change: '변경', deckPick: '다음 판들에 쓸 {n}종 선택', deckDaily: '일일 챌린지 제외', ok: '확인',
   giveUp: '포기하고 모드/맵 선택', giveUpTitle: '이번 판을 포기할까요?', giveUpDesc: '웨이브 {w}까지의 샤드를 정산하고 모드·맵을 고릅니다.', giveUpYes: '포기',
   pickMode: '모드 선택', nowPlaying: '플레이 중', modesHint: '🗺 다른 맵과 일일 챌린지: 위쪽 모드 배지를 누르세요',
+  speedNudge: '⏩ 2배속으로 더 빠르게 진행해 보세요', goldLoop: '💰 처치 골드 획득! 다시 소환해서 강해지세요', earlyCall: '빠른 호출',
   hiddenShort: '히든', lbShort: '랭킹',
   timeUp: '시간 초과 · 다음 웨이브!', timeUpHint: '웨이브는 60초(보스 78초) — 지나면 다음 웨이브가 겹쳐 들어와요',
 };

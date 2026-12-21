@@ -15,6 +15,29 @@ It is a web reimagining of the original *Chroma Frontier* (R/B/Y element identit
 | **Maps + Daily Challenge** | **Chroma Shifter boss** | **Game over: cause, missions, unlocks** |
 | ![](docs/screens/desktop_maps_daily.jpg) | ![](docs/screens/desktop_boss_shifter.jpg) | ![](docs/screens/mobile_game_over.jpg) |
 
+## v1.7.0 (first minute on mobile, Early Call gold)
+
+- **A faster first minute**:
+  - Wave 1 now starts 1.2 s after the run begins (was 2 s).
+  - Waves 1–2 pay **+1 gold a kill**, so the second upgrade bought with earned gold comes during wave 1.
+  - On the first run, after the tutorial fusion, the **Summon button pulses** whenever kill gold makes a summon affordable (waves 1–2), with one toast explaining why ("Gold from kills! Summon again to power up").
+- **Measured** with `node scripts/first_minute.mjs` (first run, human-paced bot, 8 seeds, before → after):
+
+  | Beat | Before | After |
+  |---|---|---|
+  | First kill | 5.0 s | 4.2 s |
+  | Second upgrade with earned gold | 11.0 s | 7.7 s |
+  | Wave 1 cleared | 10.6 s | 8.6 s |
+  | Wave 2 cleared | 22.1 s | 18.3 s |
+
+  The full loop (summon → fusion → kill + gold → second upgrade) fits in 60 s in 8 of 8 runs.
+- **2× nudge**: one toast after wave 1 is cleared, if still below 2×: "⏩ Try 2× speed to play faster". It pulses the 2× boost in the break bar, or the speed button when 2× is owned. It shows once per save.
+- **Toast queue**: the nudge and the "other maps" hint wait for an empty toast stack (`queueToast`), so they never pile onto other toasts.
+- **Early Call gold**: during a break, the Next wave / FIGHT WAVE button carries a **+3G / +4G / +5G** badge.
+  - The more break time is left, the more it pays: +3, then +4 with ≥ 2 s left, +5 with ≥ 4 s left. A held prep break (AUTO-WAVE off) pays +5.
+  - The gold is paid on the tap or on Space.
+  - Nothing is paid outside a break, before wave 1, while skill cards are pending, or a second time on the same break.
+
 ## v1.6.2 (hotfix: hidden towers froze the game)
 
 - **Fix**: a foe hit by a hidden tower (Midas, Hexer, Sunlance, Chrono, Nova) is painted in that tower's colour, but those five colours had no tinted enemy sprite. `drawEnemy` threw on the missing sprite, and because the next frame was only booked after drawing, the whole game froze.
@@ -160,7 +183,7 @@ It is a web reimagining of the original *Chroma Frontier* (R/B/Y element identit
 ```bash
 npm install
 npm run dev          # http://localhost:5173  (real SDK runs in "local" mode on localhost)
-npm run build        # typecheck -> dist/ -> release/chroma-frontier-web-v1.6.2.zip
+npm run build        # typecheck -> dist/ -> release/chroma-frontier-web-v1.7.0.zip
 npm test             # headless Playwright QA against dist/ (needs `npx playwright install chromium`)
 npm run balance      # bots play the real simulation (casual + reasonable), prints the wave distribution per meta level/map
 ```
@@ -238,7 +261,7 @@ Technical (verified, see `tests/QA_CHECKLIST.md`):
 - [x] Pause on tab hide / blur, plus an iOS `AudioContext.resume()` on `touchend`.
 
 What **you** need to do in the [Developer Portal](https://developer.crazygames.com/):
-1. Create the game → upload `release/chroma-frontier-web-v1.6.2.zip` as **HTML5** (index.html at the zip root) or the single-file build `release/chroma-frontier-single.html` (built with `python3 scripts/bundle_single.py dist`).
+1. Create the game → upload `release/chroma-frontier-web-v1.7.0.zip` as **HTML5** (index.html at the zip root) or the single-file build `release/chroma-frontier-single.html` (built with `python3 scripts/bundle_single.py dist`).
 2. Settings: orientation **both**, mobile **yes**; **Progress save: "Yes, using the Data module"**.
 3. Paste the description/controls/tags from `store_assets/listing.md`; upload the 3 covers (1920×1080, 800×1200, 800×800) and the 2 preview videos (`preview_landscape_1920x1080.mp4`, `preview_portrait_1080x1620.mp4`).
 4. Record 2 preview videos (15–20 s, no sound, no cursor): landscape 1080p 16:9 and portrait 1080p 2:3. Tip: play at 1.5x, show a merge → fusion → boss kill → skill pick.

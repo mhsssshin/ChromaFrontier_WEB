@@ -461,3 +461,7 @@ body.kb .brk .intel .ix:not(.next) { display: none; }
   .upg.bp img { width: 1.8em; height: 1.8em; }
 }
 @media (pointer: coarse) { .btn.sub { min-height: 30px; } }
+
+/* v1.7 Early Call: the gold for starting the next wave now, as a badge on the button */
+.btn.next .ecall { display: inline-block; margin-left: 0.35em; padding: 0.05em 0.4em; border-radius: 0.7em; background: #2a1600; color: #ffd84a; font-size: 0.82em; font-weight: 800; line-height: 1.3; box-shadow: 0 0 0 1px #ffd84a88; white-space: nowrap; }
+.btn.next.fight .ecall { background: #4a0f22; }

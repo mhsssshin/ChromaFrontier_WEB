@@ -7,6 +7,11 @@ import {
 } from './data';
 
 /** v1.6: a regular wave ends after 60 s (a boss wave after 78 s) — the next one starts on top of it */
+/** v1.7: waves that pay +1 gold per kill (fast first minute) */
+export const EARLY_GOLD_WAVES = 2;
+/** v1.7 Early Call bonus range (gold) */
+export const EARLY_CALL_MIN = 3;
+export const EARLY_CALL_MAX = 5;
 export const WAVE_LIMIT = 60, BOSS_WAVE_LIMIT = 78;
 /** v1.6: alive-enemy cap; spawns wait while the board is this full (keeps 60 fps when waves stack) */
 export const MAX_ALIVE = 90;
@@ -100,6 +105,7 @@ export type Ev =
   | { t: 'over' }
   | { t: 'revive' }
   | { t: 'gold'; v: number }
+  | { t: 'earlycall'; v: number }
   | { t: 'timeout'; n: number }
   | { t: 'lucky'; idx: number; tier: number }
   | { t: 'unlock'; idx: number }
@@ -147,7 +153,7 @@ export class Game {
   pendingSkill = false;
   bossAlive = false;
   stats = {
-    kills: 0, merges: 0, fusions: 0, prisms: 0, bosses: 0, summons: 0, maxTier: 1, leaks: 0, midasGold: 0,
+    kills: 0, merges: 0, fusions: 0, prisms: 0, bosses: 0, summons: 0, maxTier: 1, leaks: 0, midasGold: 0, earlyCalls: 0, earlyGold: 0,
     weakKills: 0, whites: 0, blacks: 0, shields: 0, epics: 0, noLeakWave: 0,
     luckyMerges: 0, mintGold: 0, unlocks: 0,
   };
@@ -221,7 +227,8 @@ export class Game {
       if (idx >= 0) this.place(idx, PRIMARY[Math.floor(this.rng() * 3)], 1);
     }
     this.phase = 'break';
-    this.phaseT = 2.0; // first wave starts 2s after boot
+    // v1.7: the first wave starts 1.2 s after boot (was 2 s) — the first minute has to move on mobile
+    this.phaseT = 1.2;
     this.planWave(1);
     this.rollMarket();
     this.recomputeConduits();
@@ -687,7 +694,29 @@ export class Game {
     this.enemies.push(e);
     return e;
   }
-  skipBreak() { if (this.phase === 'break' && !this.pendingSkill && !this.over) { this.phaseT = 0; this.prepPaused = false; } }
+  /**
+   * v1.7 Early Call: gold paid for starting the next wave before the break runs out (+3..+5, shown on the
+   * button). More time left = more gold; a held prep break (AUTO-WAVE off) pays the full +5. 0 when not callable.
+   */
+  earlyCallGold(): number {
+    if (this.phase !== 'break' || this.wave < 1 || this.pendingSkill || this.over) return 0;
+    if (this.prepPaused) return EARLY_CALL_MAX;
+    // an already-called (or expiring) break pays nothing: no double pay from a double tap
+    if (this.phaseT <= 0) return 0;
+    return Math.min(EARLY_CALL_MAX, EARLY_CALL_MIN + (this.phaseT >= 2 ? 1 : 0) + (this.phaseT >= 4 ? 1 : 0));
+  }
+  skipBreak() {
+    if (this.phase === 'break' && !this.pendingSkill && !this.over) {
+      const g = this.earlyCallGold();
+      if (g > 0) {
+        this.gold += g;
+        this.stats.earlyCalls++;
+        this.stats.earlyGold += g;
+        this.events.push({ t: 'earlycall', v: g });
+      }
+      this.phaseT = 0; this.prepPaused = false;
+    }
+  }
 
   // ---------------- combat ----------------
   damage(e: Enemy, amt: number, col: Col, critable = true) {
@@ -756,7 +785,8 @@ export class Game {
     if (!e.alive) return;
     e.alive = false;
     this.flushDmg(e);
-    const g = Math.max(1, Math.round(e.gold * (1 + 0.2 * this.lvl('bounty'))));
+    // v1.7: waves 1-2 pay +1 gold a kill, so the first upgrade bought with earned gold comes mid-wave 1
+    const g = Math.max(1, Math.round(e.gold * (1 + 0.2 * this.lvl('bounty')))) + (this.wave <= EARLY_GOLD_WAVES ? 1 : 0);
     this.gold += g;
     if (e.midasT > 0 && e.midasG > 0) { this.gold += e.midasG; this.stats.midasGold += e.midasG; this.events.push({ t: 'gold', v: e.midasG }); }
     this.stats.kills++;

@@ -24,6 +24,7 @@ const S = {
   adActive: false,
   focusLost: false,
   speedIdx: 0,
+  coachLoop: false,
   boostLeft: 0,        // seconds of 2x speed granted by rewarded ad
   lastMidgame: -1e9,   // ms
   lastRewarded: -1e9,  // ms
@@ -141,6 +142,7 @@ function newRun(first = false, run: { map?: string; daily?: boolean } = { map: S
   R.parts = []; R.anims = []; R.lines = []; R.txts = []; R.decals = [];
   R.labels = { weak: t('lbl_weak'), resist: t('lbl_resist'), shift: t('lbl_shift'), shield: t('lbl_shield'), summon: t('lbl_summon'), lucky: t('lucky') };
   S.tut = save.tutorialDone ? 0 : 1;
+  S.coachLoop = !save.tutorialDone; // v1.7 first-minute gold-loop cue (first run only)
   // tutorial: the first two summons are Yellow then Red, so the first color fusion is seconds away
   if (S.tut) game.forced = ['Y', 'R'];
   // v1.5 first 15 s: the first market slot is a Yellow★1 too, so buying it (one click / key 1) is an
@@ -401,7 +403,7 @@ function updateHUD(force = false) {
   const jc = $('jokCost'); if (jc) jc.textContent = String(game.jokerCost());
   ($('btnSummon') as HTMLButtonElement).disabled = !game.canSummon() || S.mode !== 'play';
   ($('btnJoker') as HTMLButtonElement).disabled = game.gold < game.jokerCost() || game.randomEmpty() < 0 || S.mode !== 'play';
-  $('btnSummon').classList.toggle('pulse', S.tut === 2 || S.tut === 3);
+  $('btnSummon').classList.toggle('pulse', S.tut === 2 || S.tut === 3 || goldLoopCue());
   // speed label
   const sp = speeds()[S.speedIdx] || 1;
   $('btnSpeed').innerHTML = `<i class="ic ic-speed"></i>${sp}x${S.boostLeft > 0 ? ` <span class="sub">${fmtTime(S.boostLeft)}</span>` : ''}`;
@@ -410,9 +412,13 @@ function updateHUD(force = false) {
   $('breakBar').classList.toggle('hidden', !showBreak);
   $('controls').classList.toggle('brk', showBreak);
   if (showBreak) {
+    // v1.7 Early Call: the gold paid for starting now sits on the button as a badge
+    const ec = game.earlyCallGold();
+    const ecb = ec > 0 ? ` <span class="ecall" title="${t('earlyCall')}">+${ec}G</span>` : '';
     $('btnNext').innerHTML = game.prepPaused
-      ? `⚔ ${t('fightWave')} ${game.wave + 1} ▶`
-      : `${t('nextWave')} ▶▶ <span class="sub">${Math.ceil(game.phaseT)}</span>`;
+      ? `⚔ ${t('fightWave')} ${game.wave + 1} ▶${ecb}`
+      : `${t('nextWave')} ▶▶ <span class="sub">${Math.ceil(game.phaseT)}</span>${ecb}`;
+    $('btnNext').dataset.ecall = String(ec);
     $('btnNext').classList.toggle('fight', game.prepPaused);
     const aj = $<HTMLButtonElement>('adJoker');
     aj.classList.toggle('hidden', !adsShowable() || game.wave < S.supplyReadyWave || game.randomEmpty() < 0);
@@ -1335,6 +1341,29 @@ function closeIntro() {
 }
 
 // ------------------------------------------------------------------ toast
+/**
+ * v1.7: a toast that waits for the stack to be empty (and for no sheet to be open), so one-time nudges never pile on
+ * top of the toasts already showing. Checked every 300 ms, given up after 12 s.
+ */
+function queueToast(msg: string, ms = 2700, then?: () => void, waited = 0) {
+  const busy = $('toast').children.length > 0 || document.body.classList.contains('modal-open') || S.mode !== 'play';
+  if (busy && waited < 12000) { setTimeout(() => queueToast(msg, ms, then, waited + 300), 300); return; }
+  if (busy) return;
+  toast(msg, ms);
+  then?.();
+}
+
+/**
+ * v1.7 first-minute loop: on the first run, once the tutorial fusion is done and kills have paid out, the Summon
+ * button pulses whenever a summon is affordable and nothing can be merged, until the player buys a second upgrade
+ * with earned gold (waves 1-2 only). The first time it lights up, one toast says why.
+ */
+function goldLoopCue(): boolean {
+  if (!S.coachLoop || S.tut !== 0 || game.wave > 2 || game.stats.kills === 0 || !game.canSummon()) return false;
+  if (!save.hints.goldLoop) { save.hints.goldLoop = true; writeSave(); queueToast(t('goldLoop'), 3000); }
+  return true;
+}
+
 function toast(msg: string, ms = 2700) {
   const el = document.createElement('div');
   el.className = 'toast'; el.textContent = msg;
@@ -1449,10 +1478,19 @@ function handleEvent(ev: Ev) {
       AUDIO.play('coin'); R.text(3.5, 5.0, `+${ev.bonus}`, '#ffd84a', 0.6, 1.0);
       // v1.3.1: wave 3 cleared = the tutorial waves are over, tell them they are set up for the long run
       if (ev.n === 3) toast(t('readyToast'), 3200);
+      // v1.7: wave 1 cleared, still at 1x: one light nudge toward 2x speed (the 2x boost in the break bar, or the
+      // speed button when 2x is already owned). Queued so it never stacks on other toasts.
+      if (ev.n === 1 && !save.hints.speed2x && (speeds()[S.speedIdx] || 1) < 2) {
+        save.hints.speed2x = true; writeSave();
+        queueToast(t('speedNudge'), 3200, () => {
+          const tgt = !$('adBoost').classList.contains('hidden') ? $('adBoost') : $('btnSpeed');
+          tgt.classList.add('pulse'); setTimeout(() => tgt.classList.remove('pulse'), 5000);
+        });
+      }
       // v1.6: after the first wave, point once at the other maps and the Daily Challenge (mode badge)
       if (ev.n === 1 && !save.hints.modes && S.tut === 0) {
         save.hints.modes = true; writeSave();
-        setTimeout(() => { toast(t('modesHint'), 4200); $('btnMode').classList.add('pulse'); setTimeout(() => $('btnMode').classList.remove('pulse'), 6000); }, 1200);
+        setTimeout(() => queueToast(t('modesHint'), 4200, () => { $('btnMode').classList.add('pulse'); setTimeout(() => $('btnMode').classList.remove('pulse'), 6000); }), 1200);
       }
       // v1.5 retention hook: wave 5 cleared = the first boss is down, show what the next stretch is worth
       if (ev.n === 5) showRunBadge();
@@ -1461,6 +1499,7 @@ function handleEvent(ev: Ev) {
       break;
     case 'over': onGameOver(); break;
     case 'gold': AUDIO.play('coin'); break;
+    case 'earlycall': AUDIO.play('coin'); R.text(3.5, 5.6, `+${ev.v}G`, '#ffd84a', 0.55, 1.0); break;
     case 'timeout':
       // v1.6: the 60 s wave clock ran out — the next wave is on its way with the old foes still out
       AUDIO.play('boss');

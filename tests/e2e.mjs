@@ -221,7 +221,8 @@ await test('rewarded 2x speed during wave break: mutes during ad, grants 3 min o
 
 await test('v1.2 ad failure (unfilled): the first offer is granted free, then ad CTAs are withdrawn (no dead buttons)', async () => {
   const { page, ctx } = await open({ query: '?nosdk=1&test=1&adfail=1' });
-  await G(page, () => { window.__cf.S.tut = 0; });
+  // v1.7: the one-time 2x nudge after wave 1 has its own test; keep this toast check about the ad
+  await G(page, () => { window.__cf.S.tut = 0; window.__cf.save.hints.speed2x = true; });
   await page.waitForFunction(() => window.__cf.game.wave === 1);
   await clearWave(page);
   await page.waitForSelector('#adJoker:not(.hidden)', { timeout: 8000 });
@@ -241,7 +242,7 @@ await test('v1.2 ad failure (unfilled): the first offer is granted free, then ad
 
 await test('adblock: rewarded buttons marked blocked and give no reward; game fully playable', async () => {
   const { page, ctx } = await open({ query: '?nosdk=1&test=1&adblock=1' });
-  await G(page, () => { window.__cf.S.tut = 0; });
+  await G(page, () => { window.__cf.S.tut = 0; window.__cf.save.hints.speed2x = true; }); // v1.7 nudge tested on its own
   await page.waitForFunction(() => window.__cf.game.wave === 1);
   await clearWave(page);
   await page.waitForSelector('#adBoost:not(.hidden)', { timeout: 8000 });
@@ -2093,7 +2094,7 @@ await test('v1.6 wave clock: 60 s (boss 78 s) then the next wave rolls in on top
 await test('v1.6 modes: mode badge from wave 2 + one-time hint, pause lists the other maps/Daily, give up banks shards then opens the map sheet', async () => {
   for (const [viewport, locale] of [[DESK, 'en-US'], [{ width: 390, height: 844 }, 'ko-KR']]) {
     const { page, errors, ctx } = await open({ viewport, touch: viewport !== DESK, locale });
-    await G(page, () => { const cf = window.__cf; cf.save.tutorialDone = true; cf.save.maps.ring = { best: 12 }; cf.newRun({ map: 'ring' }); });
+    await G(page, () => { const cf = window.__cf; cf.save.tutorialDone = true; cf.save.hints.speed2x = true; cf.save.maps.ring = { best: 12 }; cf.newRun({ map: 'ring' }); });
     await page.waitForTimeout(250);
     assert(await G(page, () => document.getElementById('btnMode').classList.contains('hidden')), 'no badge on wave 0-1');
     // wave 1 clear -> hint + badge
@@ -2297,6 +2298,115 @@ await test('v1.6.1 fix: each hidden tower fights on the live screen (foes painte
   }
   assert(errors.length === 0, errors.join(' | '));
   await ctx.close();
+});
+
+// ------------------------------------------------------------------ v1.7 first minute + Early Call
+await test('v1.7 first minute on a phone (390x844): summon -> fusion -> kill+gold -> 2nd upgrade inside 60 s; one 2x nudge after wave 1, never stacked', async () => {
+  const { page, errors, ctx } = await open({ viewport: { width: 390, height: 844 }, touch: true });
+  // record every toast as it appears, with how many toasts were already on screen
+  await G(page, () => {
+    window.__toasts = [];
+    new MutationObserver(ms => { for (const m of ms) for (const n of m.addedNodes) if (n.classList?.contains('toast')) window.__toasts.push({ text: n.textContent, stack: document.getElementById('toast').children.length, t: performance.now() }); })
+      .observe(document.getElementById('toast'), { childList: true });
+  });
+  const t0 = Date.now();
+  // the guided opening at a human pace (1.2 s a step)
+  await page.waitForTimeout(1200);
+  const f1 = await G(page, () => window.__cf.vs.finger);
+  await touchDrag(page, f1.a, f1.b);
+  await page.waitForTimeout(1200); await page.tap('#btnSummon');
+  await page.waitForTimeout(1200); await page.tap('#btnSummon');
+  await page.waitForTimeout(1200);
+  const fin = await G(page, () => window.__cf.vs.finger);
+  await touchDrag(page, fin.a, fin.b);
+  const fusedAt = (Date.now() - t0) / 1000;
+  // then play like a new player: tap Summon whenever it pulses (the gold-loop cue)
+  let summonsBefore = await G(page, () => window.__cf.game.stats.summons), secondAt = null, killAt = null, cueSeen = false;
+  while ((Date.now() - t0) < 60000) {
+    await page.waitForTimeout(700);
+    const st = await G(page, () => ({ kills: window.__cf.game.stats.kills, pulse: document.getElementById('btnSummon').classList.contains('pulse'), wave: window.__cf.game.wave, phase: window.__cf.game.phase, summons: window.__cf.game.stats.summons }));
+    if (st.kills > 0 && killAt === null) { killAt = (Date.now() - t0) / 1000; summonsBefore = st.summons; }
+    if (st.pulse && killAt !== null) { cueSeen = true; await page.tap('#btnSummon'); }
+    const after = await G(page, () => window.__cf.game.stats.summons);
+    if (killAt !== null && secondAt === null && after > summonsBefore) secondAt = (Date.now() - t0) / 1000;
+    if (secondAt !== null && st.wave >= 2 && (st.wave > 2 || st.phase === 'break')) break;
+  }
+  await page.waitForTimeout(3500); // let the wave-1 toasts play out
+  const r = await G(page, () => ({ f: window.__cf.game.stats.fusions, kills: window.__cf.game.stats.kills, wave: window.__cf.game.wave, toasts: window.__toasts, hints: window.__cf.save.hints }));
+  console.log('   first minute (phone): fusion', fusedAt.toFixed(1), 's, first kill', killAt, 's, 2nd upgrade', secondAt, 's, wave', r.wave);
+  assert(r.f >= 1 && fusedAt < 10, 'first fusion ' + fusedAt);
+  assert(killAt !== null && killAt < 20, 'first kill (and its gold) early ' + killAt);
+  assert(cueSeen && r.hints.goldLoop, 'the Summon button pulsed once kill gold made a summon affordable');
+  assert(r.toasts.some(x => /Summon again/.test(x.text)), 'gold-loop toast ' + JSON.stringify(r.toasts.map(x => x.text)));
+  assert(secondAt !== null && secondAt <= 60, '2nd upgrade with earned gold inside 60 s: ' + secondAt);
+  const nudges = r.toasts.filter(x => /2× speed/.test(x.text));
+  assert(nudges.length === 1 && r.hints.speed2x, 'exactly one 2x nudge after wave 1 ' + JSON.stringify(r.toasts.map(x => x.text)));
+  assert(nudges[0].stack === 1, 'the nudge waits for an empty toast stack ' + JSON.stringify(nudges[0]));
+  const modes = r.toasts.find(x => /Other maps/.test(x.text));
+  if (modes) assert(modes.stack === 1, 'the maps hint is queued too ' + JSON.stringify(modes));
+  await page.screenshot({ path: `${SHOTS}/v17_first_minute_390.png` });
+  // a second run never repeats the nudge
+  await G(page, () => { window.__toasts.length = 0; window.__cf.newRun({ map: 'ring' }); window.__cf.S.tut = 0; window.__cf.setWave(1); });
+  await clearWave(page);
+  await page.waitForTimeout(3000);
+  const again = await G(page, () => window.__toasts.filter(x => /2× speed/.test(x.text)).length);
+  assert(again === 0, 'nudge shown once per save, not per run');
+  assert(errors.length === 0, errors.join(' | '));
+  await ctx.close();
+});
+
+await test('v1.7 Early Call: +3..+5G badge on Next wave during breaks (more time left = more), paid on tap, +5 on a held prep break; HUD stays clear (390x844, 844x390, 1280x720 x EN/KO)', async () => {
+  {
+    const { page, errors, ctx } = await open({ viewport: DESK });
+    const brk = (phaseT, prep = false) => G(page, ([p, q]) => { const g = window.__cf.game; window.__cf.S.tut = 0; g.wave = 3; g.phase = 'break'; g.phaseT = p; g.prepPaused = q; g.pendingSkill = false; g.speed = 0; }, [phaseT, prep]);
+    const badge = async () => { await page.waitForTimeout(120); return G(page, () => ({ ec: document.getElementById('btnNext').dataset.ecall, txt: document.querySelector('#btnNext .ecall')?.textContent || '' })); };
+    await brk(5); let b = await badge(); assert(b.ec === '5' && b.txt === '+5G', '5 s left -> +5G ' + JSON.stringify(b));
+    await brk(2.5); b = await badge(); assert(b.ec === '4' && b.txt === '+4G', '2.5 s left -> +4G ' + JSON.stringify(b));
+    await brk(1); b = await badge(); assert(b.ec === '3' && b.txt === '+3G', '1 s left -> +3G ' + JSON.stringify(b));
+    const g0 = await G(page, () => window.__cf.game.gold);
+    await page.click('#btnNext');
+    const p1 = await G(page, () => ({ gold: window.__cf.game.gold, left: window.__cf.game.phaseT, calls: window.__cf.game.stats.earlyCalls, eg: window.__cf.game.stats.earlyGold }));
+    assert(p1.gold === g0 + 3 && p1.left === 0 && p1.calls === 1 && p1.eg === 3, 'tap pays +3 and ends the break ' + JSON.stringify({ g0, ...p1 }));
+    // a second call on the same (ended) break pays nothing more
+    await G(page, () => window.__cf.game.skipBreak());
+    assert(await G(page, () => window.__cf.game.gold) === g0 + 3, 'one bonus per break');
+    await brk(999, true); b = await badge(); assert(b.ec === '5' && /\+5G/.test(b.txt), 'held prep break -> +5G ' + JSON.stringify(b));
+    const g1 = await G(page, () => window.__cf.game.gold);
+    await G(page, () => window.__cf.game.skipBreak());
+    assert(await G(page, () => window.__cf.game.gold) === g1 + 5, 'prep break pays +5');
+    // not callable outside a break / before wave 1 / while skill cards are pending
+    const none = await G(page, () => { const g = window.__cf.game; const out = [];
+      g.phase = 'spawn'; out.push(g.earlyCallGold());
+      g.phase = 'break'; g.wave = 0; out.push(g.earlyCallGold());
+      g.wave = 3; g.pendingSkill = true; out.push(g.earlyCallGold()); g.pendingSkill = false; return out; });
+    assert(none.every(v => v === 0), 'no bonus outside a callable break ' + JSON.stringify(none));
+    assert(errors.length === 0, errors.join(' | '));
+    await ctx.close();
+  }
+  for (const locale of ['en-US', 'ko-KR']) {
+    for (const vp of [{ width: 390, height: 844, touch: true }, { width: 844, height: 390, touch: true }, { width: 1280, height: 720, touch: false }]) {
+      const { page, errors, ctx } = await open({ viewport: { width: vp.width, height: vp.height }, touch: vp.touch, locale });
+      for (const prep of [false, true]) {
+        await G(page, (q) => { const g = window.__cf.game; window.__cf.S.tut = 0; g.wave = 12; g.phase = 'break'; g.phaseT = 5; g.prepPaused = q; g.pendingSkill = false; g.speed = 0; window.__cf.gold(9999); }, prep);
+        await page.waitForTimeout(250);
+        const r = await G(page, () => {
+          const vis = e => e && e.getClientRects().length && getComputedStyle(e).visibility !== 'hidden' && getComputedStyle(e).display !== 'none';
+          const nb = document.getElementById('btnNext'); const R = nb.getBoundingClientRect();
+          const others = [...document.querySelectorAll('#hud > *, #controls button, #breakBar button, #market .mslot, #market button')].filter(e => e !== nb && !nb.contains(e) && vis(e));
+          const hits = others.filter(e => { const o = e.getBoundingClientRect(); return o.width > 0 && R.left < o.right - 0.5 && o.left < R.right - 0.5 && R.top < o.bottom - 0.5 && o.top < R.bottom - 0.5; }).map(e => e.id || e.className);
+          const badge = nb.querySelector('.ecall'); const B = badge?.getBoundingClientRect();
+          return { txt: nb.textContent, hits, clipped: nb.scrollWidth > nb.clientWidth + 1, inView: R.left >= -0.5 && R.top >= -0.5 && R.right <= innerWidth + 0.5 && R.bottom <= innerHeight + 0.5, badgeIn: !!B && B.left >= R.left - 0.5 && B.right <= R.right + 0.5 && B.top >= R.top - 0.5 && B.bottom <= R.bottom + 0.5 };
+        });
+        const tag = `${locale} ${vp.width}x${vp.height}${prep ? ' prep' : ''}`;
+        assert(/\+5G/.test(r.txt), tag + ' badge text ' + r.txt);
+        assert(r.badgeIn && !r.clipped && r.inView, tag + ' badge fits inside the button on screen ' + JSON.stringify(r));
+        assert(r.hits.length === 0, tag + ' Next-wave button overlaps ' + JSON.stringify(r.hits));
+      }
+      await page.screenshot({ path: `${SHOTS}/v17_early_call_${locale}_${vp.width}x${vp.height}.png` });
+      assert(errors.length === 0, errors.join(' | '));
+      await ctx.close();
+    }
+  }
 });
 
 await test('soak: 75s at 2x with bot merges, no errors, stable frame loop', async () => {
