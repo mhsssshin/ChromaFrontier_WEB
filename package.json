@@ -16,6 +16,7 @@
     "test": "node tests/e2e.mjs",
     "build:single": "node scripts/py.mjs scripts/bundle_single.py dist && node -e \"require('fs').copyFileSync('release/chroma-frontier-single.html','release/single/index.html')\" && node scripts/single_check.mjs",
     "smoke": "node scripts/smoke_v18.mjs",
+    "preview:v18": "node scripts/record_preview_v18.mjs both",
     "covers": "node scripts/make_covers.mjs",
     "art:hires": "node scripts/render_hires_art.mjs ../ChromaFrontier/art"
   },
