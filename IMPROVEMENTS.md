@@ -16,25 +16,29 @@ _아직 등록된 항목이 없습니다._
 
 ## 🎨 스토어 에셋 / QA 개선 (Store & QA Polish)
 
-- **[P1] v1.8.0 실제 플레이 프리뷰 영상 2편 자동 녹화 (scripts/record_preview_v18.mjs)** — v1.8.0 프리뷰 2편이 정지 스크린샷을 이어 붙인 슬라이드쇼(Python/PIL 이동 효과)로만 만들어져 실제 드래그·전투·룰렛 회전이 움직이지 않음. → 정지 스크린샷 슬라이드쇼가 아니라 **진짜 움직이는 30fps 실플레이 영상**을 `scripts/record_preview_v18.mjs`로 자동 녹화·렌더해 CrazyGames 스토어 프리뷰 2편(가로·세로)을 교체한다. (발견 2026-12-22)
-  - **산출물** (`store_assets/`, `.gitignore`는 `*.mp4`를 막지 않음 — 기존 `preview_landscape_1920x1080.mp4`·`preview_portrait_1080x1620.mp4`도 일반 git으로 추적 중이며 `store_assets/preview_*_v18.mp4`는 ignore 대상이 아님. 새 파일은 **각 15MB 이하**):
-    - `store_assets/preview_landscape_v18.mp4`: `1280x720`, H.264(`yuv420p`), `30fps`, `12~15초` (포털 제한 `<=20초`), `faststart`, 무음(`-an`; SFX를 넣을 경우 옵션으로만)
-    - `store_assets/preview_portrait_v18.mp4`: `720x1280` (실제 모바일 세로 뷰포트 `390x844` @2x 또는 `360x640` @2x 녹화 후 리사이즈/패딩), H.264(`yuv420p`), `30fps`, `12~15초`, `faststart`, 무음
-  - **4비트 실제 녹화 시나리오** (Playwright `recordVideo` + `?test=1` 테스트 훅 또는 결정적 시드 활용):
-    1. `0~3.5s`: **실제 드래그 합성 → 1.3초 인라인 룰렛 회전 → `🌟 HIDDEN!` 잭팟 변신**(무지개 링·후광·빛기둥) — 1회차/2회차 합성에서 잭팟이 나오도록 테스트 훅/시드 사용 OK
-    2. `3.5~6.5s`: **Wave 3 첫 스킬 카드 3지선다 선택** + 빠른 전투/합성 콤보 액션
-    3. `6.5~10.0s`: **보스전 레이저 난사 → `💥 BOSS SLAIN!` 히트스톱·슬로모션·샤드 샤워**
-    4. `10.0~12.5s`: **하단 미니 리더보드 + `🚀 RANK UP!` 펄스**(또는 `Rank #4` 실데이터 폴백) → 마지막 `12.5~14.5s` 키아트 타이틀 엔드 카드(`CHROMA FRONTIER` 제목만, 부제/태그라인 금지 — `store_assets/cover_landscape_1920x1080.png`·`cover_portrait_800x1200.png` 활용)
-  - **상단 훅 캡션** (짧게, Jua 폰트 또는 깔끔한 볼드, 안전 영역 안): `MERGE & SPIN ROULETTE` → `UNLOCK HIDDEN TOWERS` → `BEAT BOSSES & PICK SKILLS` → `CLIMB LIVE LEADERBOARD`
-  - **검증**:
-    - `ffprobe`로 두 파일 모두 `width×height`, `pix_fmt=yuv420p`, `duration <= 20`, 코덱 `h264`(및 `faststart`·무음) 확인
-    - 각 영상에서 3~4프레임을 추출해 겹침·잘림·검은 화면·부제 노출 없음 확인
-  - **GitHub 푸시까지**: 렌더가 끝나면 완성된 `store_assets/preview_landscape_v18.mp4`·`store_assets/preview_portrait_v18.mp4` 두 파일을 **각 15MB 이하**로 인코딩한 뒤 GitHub `mhsssshin/ChromaFrontier_WEB`의 `main` 브랜치에 **직접 커밋·푸시**한다(별도 LFS 불필요, 일반 git push 한도 100MB 이내). 푸시되면 로롱이 GitHub에서 받아 크레이지게임즈 포털에 교체 업로드한다.
-  - **제약**: 기존 게임 코드·밸런스는 건드리지 않는다(녹화 스크립트 `scripts/record_preview_v18.mjs` 추가 수준, 필요하면 `package.json` 스크립트 한 줄). 기존 `scripts/record_preview_v13.mjs`(가상 30fps 클록 + `?test=1` 훅)와 `scripts/encode_preview.sh`를 참고.
-  - **정리**: 구현 완료 후 이 항목을 `✅ 반영 완료`로 옮기고 커밋 SHA를 남긴다.
+_아직 등록된 항목이 없습니다._
 
 ## ✅ 반영 완료 (Done)
 
+- [x] **[P1] v1.8.0 실제 플레이 프리뷰 영상 2편 자동 녹화 (`scripts/record_preview_v18.mjs`)**
+  - **방식**: 프로덕션 빌드(`dist`)를 가상 30fps 클록으로 돌려 매 프레임을 실제 게임 화면으로 캡처함(rAF·타이머·`performance.now`·CSS 애니메이션이 프레임마다 정확히 1/30초씩 진행). 실제 드래그, 실제 룰렛 릴, 실제 타워 사격, 실제 스킬 카드 시트와 미니 리더보드가 그대로 찍힘.
+    - Playwright `recordVideo`는 프레임 간격이 일정하지 않아 30fps 고정이 안 되므로 이 방식을 택함.
+    - 연출 타이밍만 `?test=1` 훅으로 고정함: 잭팟 확률 롤 고정, 보스 HP 램프, 리더보드 GET은 로컬 고정 Top 리스트로 응답하고 아무것도 전송하지 않음.
+    - 게임 코드·밸런스는 변경 없음. `package.json`에 `preview:v18` 한 줄만 추가.
+  - **타임라인**(가로·세로 공통):
+    - 0~3.5초: O★2 드래그 합성 → 1.3초 룰렛 → `🌟 HIDDEN! Sunlance` 잭팟.
+    - 3.5~6.5초: 웨이브 3 첫 스킬 카드 3지선다 선택 → `MERGE x2 → x3!` 콤보.
+    - 6.5~10초: 웨이브 10 보스가 Sunlance 빔을 맞음 → `💥 BOSS SLAIN!` 히트스톱·슬로모·샤드 샤워.
+    - 10~12.5초: 미니 리더보드 `🚀 RANK UP! #5 → #4`.
+    - 12.5~14.5초: 키아트 엔드 카드(제목만, 0.4초 크로스페이드).
+  - **캡션**: 상단 캡션(Jua) `MERGE & SPIN ROULETTE` → `UNLOCK HIDDEN TOWERS` → `BEAT BOSSES & PICK SKILLS` → `CLIMB LIVE LEADERBOARD`. 세로는 HUD와 보드 사이 띠에, 가로는 HUD 바로 아래에 배치.
+  - **산출물**(ffprobe 실측):
+    - `store_assets/preview_landscape_v18.mp4`: 1280×720, h264 High, `yuv420p`(tv range), 30fps, 435프레임, 14.5초, 오디오 트랙 없음, faststart(moov가 mdat 앞), 6.13MB.
+    - `store_assets/preview_portrait_v18.mp4`: 720×1280(360×640 뷰포트 @2x), 같은 규격, 14.5초, 5.04MB.
+  - **확인**:
+    - 각 영상에서 5프레임(2.6/4.6/8.9/11.0/14.2초)을 추출해 확인함. 겹침·잘림 없음, 엔드 카드는 제목만(부제 없음).
+    - `blackdetect` 검은 구간 0.
+    - 스크립트 자체도 비트가 모두 들어갔는지 검사함(U★3 잭팟, 카드 1장, 콤보 x3, 순위 #4). 페이지 에러가 나거나 15MB를 넘으면 실패 처리. (2026-12-22, 커밋 `765c949`)
 - [x] **[P1] 모바일(390×844) Wave 3 안내 배너 보드 상단 가림 (v1.8.0)**
   - **수정**: 세로 화면에서 토스트 열(`#toast`)을 상단 HUD 바로 아래, 보드 위 여백 띠로 옮김. 보드 상단 여백을 늘려 문장 안내가 들어갈 자리를 확보함. 이제 Wave 3 문장 안내는 타일·`웨이브 3` 배너·HUD와 겹치지 않음. 시트가 열리면 토스트는 시트 아래로 내려감.
   - **e2e** `v1.8 phone 390x844: the wave-3 crest hint…`: EN/KO에서 안내가 HUD와 그리드 사이에 있고, 배너 높이와 거리가 있음을 확인. (2026-12-22, 커밋 `37526bb`)
