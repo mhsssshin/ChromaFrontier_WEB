@@ -100,11 +100,12 @@ export const TOWER: Record<Col, TowerDef> = {
   L: { dmg: 0, interval: 9, range: 0 },
   M: { dmg: 0, interval: 9, range: 0 },
   // v1.6 hidden towers: own gimmicks, no affinity bonus, merge only with themselves
-  Z: { dmg: 14, interval: 0.9, range: 3.4 },   // Midas: marked foes pay extra gold when they die
-  Q: { dmg: 9, interval: 1.3, range: 3.2 },    // Hexer: area hex, foes take more damage
-  U: { dmg: 34, interval: 1.6, range: 4.3 },   // Sunlance: long pierce at the toughest foe, +35% vs bosses
-  T: { dmg: 12, interval: 3.0, range: 2.6 },   // Chrono: time-stop pulse around it
-  N: { dmg: 16, interval: 1.0, range: 3.4 },   // Nova: +5% damage per wave it survives (max +60%)
+  // v1.8: base damage raised so every hidden tower out-hits the regular towers of its tier (was 14 / 9 / 34 / 12 / 16)
+  Z: { dmg: 26, interval: 0.9, range: 3.4 },   // Midas: marked foes pay extra gold when they die
+  Q: { dmg: 22, interval: 1.3, range: 3.2 },    // Hexer: area hex, foes take more damage
+  U: { dmg: 46, interval: 1.6, range: 4.3 },   // Sunlance: long pierce at the toughest foe, +35% vs bosses
+  T: { dmg: 24, interval: 3.0, range: 2.6 },   // Chrono: time-stop pulse around it
+  N: { dmg: 28, interval: 1.0, range: 3.4 },   // Nova: +5% damage per wave it survives (max +60%)
 };
 /** v1.6 hidden towers: shard price for the permanent unlock (shop order) */
 export interface HiddenDef { col: Col; id: string; cost: number }
@@ -119,6 +120,8 @@ export const HIDDEN_DECK = 3;
 /** chance that a summon / a regular market slot is one of the run's hidden towers */
 export const HIDDEN_SUMMON = 0.07;
 export const HIDDEN_MARKET = 0.1;
+/** v1.8 every hidden tower, in shop order (the merge roulette's jackpot can turn a tower into any of them) */
+export const HIDDEN_COLS: Col[] = ['Z', 'Q', 'U', 'T', 'N'];
 
 // ---------- v1.3 Iron Grid: support modules (adjacent 4-way conduit synergies) ----------
 export interface SupportDef { id: string; code: 'AMP' | 'REL' | 'MNT'; tiers: number[] }
@@ -267,7 +270,7 @@ export type DailyMod = typeof DAILY_MODS[number];
 export type MissionStat = 'fusions' | 'wave' | 'bosses' | 'weakKills' | 'whites' | 'blacks' | 'maxTier' | 'shields' | 'epics' | 'mapWave' | 'dailyWave' | 'noLeakWave';
 export interface MissionDef { id: string; stat: MissionStat; n: number; reward: number; map?: string }
 export const MISSIONS: MissionDef[] = [
-  { id: 'm_fuse1', stat: 'fusions', n: 1, reward: 10 },
+  { id: 'm_fuse1', stat: 'fusions', n: 1, reward: 20 }, // v1.8: 10 -> 20, enough for Attack +8% right after run 1
   { id: 'm_wave5', stat: 'wave', n: 5, reward: 10 },
   { id: 'm_boss1', stat: 'bosses', n: 1, reward: 15 },
   { id: 'm_weak15', stat: 'weakKills', n: 15, reward: 15 },

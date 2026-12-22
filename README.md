@@ -15,6 +15,49 @@ It is a web reimagining of the original *Chroma Frontier* (R/B/Y element identit
 | **Maps + Daily Challenge** | **Chroma Shifter boss** | **Game over: cause, missions, unlocks** |
 | ![](docs/screens/desktop_maps_daily.jpg) | ![](docs/screens/desktop_boss_shifter.jpg) | ![](docs/screens/mobile_game_over.jpg) |
 
+## v1.8.0 (roulette merges, mini leaderboard, free continue, hidden towers)
+
+- **Merge roulette**: the first 3 merges of a run spin a 1.3 s slot reel over the merged tile. Combat keeps running while it spins.
+  - Merge 1 always wins **★+1**. Merges 2–3 win at least 30% of the time. From merge 4 the regular Lucky Merge chance applies (0 without the upgrade).
+  - A win gets: hit stop, a gold + rainbow double shock ring, spark shards, a light shake, the `✨ LUCKY ★+1!` banner and a rising fanfare.
+  - **Hidden jackpot**: 15% of wins turn the merged tower into a random hidden tower (Z/Q/U/T/N) at the merged tier, instead of the ★+1. The reel shows hidden silhouettes, and a win plays the `🌟 HIDDEN! <name>` jackpot. This works whether or not the hidden tower is unlocked.
+- **First skill card at wave 3**: players without the Starter upgrade get one 3-card pick after wave 3, with no ad.
+- **Drag guide**: a curved dashed arrow from the source tower to its partner, with a pulsing gold frame on the destination.
+  - It shows in the tutorial, and again in waves 1–4 after 6 s without a merge. A drag clears it.
+- **Phone layout (390×844)**:
+  - The wave-3 crest hint (and every toast) sits in the strip between the HUD and the board, so it never covers a tile or the Wave banner.
+  - The fixed recipes box is replaced by an always-on **mini leaderboard bar** showing:
+    - your estimated rank and the Top 3;
+    - the player ahead, e.g. `Ahead: Nick (W12) · -3 Wave`, or the waves to the ranking cut when outside it.
+  - Passing someone fires a gold pulse, `🚀 RANK UP! #9 → #8`, sparks and a rising chime. A tap opens the full ranking; offline, the bar tracks your local best.
+  - The recipes moved to a `📖 Recipes` drawer beside the bar. The freed height goes to larger board tiles (≈50 px on 390×844).
+- **Combat dopamine**:
+  - Merges within 5 s chain into `🔥 MERGE x2 → x3!`, with rising-pitch SFX and +15% attack speed for 3 s.
+  - The first secondary or prism color of a run gets a light pillar, a ring and `✨ NEW! <color>`.
+  - A boss last hit gets a 0.2 s hit stop, 0.6 s of slow motion, `💥 BOSS SLAIN!` and a gold + shard shower.
+- **Second run**:
+  - The first mission pays **20 shards**, so Attack +8% can be bought right after the first run. The Upgrades button shines until the first upgrade.
+  - The final game over shows the shards just earned, plus the gap to the player ahead (or to your best when offline).
+- **Continues**: up to 2 a run.
+  - The 1st is **free**: one big gold button, no ad.
+  - The 2nd costs an ad or `min(45, 10 + wave)` shards.
+  - A continue restores the full core, pushes foes back with a 0.8 s stun, and adds a 4 s **counterattack** (+60% attack speed).
+  - The ranking form only shows at the final game over ("post now" still ends the run).
+- **Pacing** (`npm run balance`, 24 seeds; bots take the free continue):
+
+  | Config | Before continue | With continue | avg wave | die 20–40 |
+  |---|---|---|---|---|
+  | fresh/casual | 9.7 min | 12.5 min | 25.4 | 92% |
+  | mid/good | 12.1 min | 12.9 min | 35.8 | 100% |
+
+  The enemy HP curve flattens at waves 19–32 (×0.92 per wave), then climbs ×1.2 per wave after wave 32.
+- **Hidden towers**:
+  - Base damage is raised: Z 26, Q 22, U 46, T 24, N 28 (was 14, 9, 34, 12, 16).
+  - They get a breathing radial aura, a rotating rune ring and twinkling star points. These get stronger with tier and are cached for mobile.
+- **QA**:
+  - 9 new e2e tests (`v1.8 …`).
+  - `node scripts/smoke_v18.mjs` plays every feature on the real build and checks overlap, clipped text and console errors; `VP=844x390,1280x720` covers the other layouts.
+
 ## v1.7.0 (first minute on mobile, Early Call gold)
 
 - **A faster first minute**:
@@ -183,7 +226,7 @@ It is a web reimagining of the original *Chroma Frontier* (R/B/Y element identit
 ```bash
 npm install
 npm run dev          # http://localhost:5173  (real SDK runs in "local" mode on localhost)
-npm run build        # typecheck -> dist/ -> release/chroma-frontier-web-v1.7.0.zip
+npm run build        # typecheck -> dist/ -> release/chroma-frontier-web-v1.8.0.zip
 npm test             # headless Playwright QA against dist/ (needs `npx playwright install chromium`)
 npm run balance      # bots play the real simulation (casual + reasonable), prints the wave distribution per meta level/map
 ```
@@ -261,7 +304,7 @@ Technical (verified, see `tests/QA_CHECKLIST.md`):
 - [x] Pause on tab hide / blur, plus an iOS `AudioContext.resume()` on `touchend`.
 
 What **you** need to do in the [Developer Portal](https://developer.crazygames.com/):
-1. Create the game → upload `release/chroma-frontier-web-v1.7.0.zip` as **HTML5** (index.html at the zip root) or the single-file build `release/chroma-frontier-single.html` (built with `python3 scripts/bundle_single.py dist`).
+1. Create the game → upload `release/chroma-frontier-web-v1.8.0.zip` as **HTML5** (index.html at the zip root) or the single-file build `release/chroma-frontier-single.html` (built with `npm run build:single`, which also runs `scripts/single_check.mjs`).
 2. Settings: orientation **both**, mobile **yes**; **Progress save: "Yes, using the Data module"**.
 3. Paste the description/controls/tags from `store_assets/listing.md`; upload the 3 covers (1920×1080, 800×1200, 800×800) and the 2 preview videos (`preview_landscape_1920x1080.mp4`, `preview_portrait_1080x1620.mp4`).
 4. Record 2 preview videos (15–20 s, no sound, no cursor): landscape 1080p 16:9 and portrait 1080p 2:3. Tip: play at 1.5x, show a merge → fusion → boss kill → skill pick.

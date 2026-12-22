@@ -4,7 +4,9 @@
 // switches on with the `intense` flag — plus a normalized SFX mix so merge/fusion/prism hits
 // sit at the same level. Everything still follows the SDK mute setting through master/musicBus.
 type Snd = 'lucky' | 'unlock' | 'reroll' | 'fire' | 'boom' | 'beam' | 'zap' | 'pool' | 'laser' | 'void' | 'merge' | 'fusion' | 'prism' | 'summon' | 'kill'
-  | 'coin' | 'core' | 'boss' | 'wave' | 'click' | 'invalid' | 'card' | 'over' | 'revive' | 'execute';
+  | 'coin' | 'core' | 'boss' | 'wave' | 'click' | 'invalid' | 'card' | 'over' | 'revive' | 'execute'
+  // v1.8 roulette tick, lucky fanfare, hidden jackpot, merge combo (pitch rises with the chain), new color, boss slain, rank up, counter
+  | 'tick' | 'fanfare' | 'jackpot' | 'combo' | 'newcol' | 'slain' | 'rankup' | 'counter';
 
 class AudioSys {
   ctx: AudioContext | null = null;
@@ -94,9 +96,9 @@ class AudioSys {
   play(name: Snd, p = 0) {
     if (!this.ctx || !this.sfxOn || this.ctx.state !== 'running') return;
     const now = performance.now();
-    const gap: Partial<Record<Snd, number>> = { fire: 70, boom: 60, beam: 70, zap: 70, pool: 120, kill: 45, coin: 60, laser: 150, void: 120, execute: 80 };
+    const gap: Partial<Record<Snd, number>> = { tick: 40, fire: 70, boom: 60, beam: 70, zap: 70, pool: 120, kill: 45, coin: 60, laser: 150, void: 120, execute: 80 };
     if (now - (this.last[name] || 0) < (gap[name] ?? 30)) return;
-    if (this.voices > 46 && !['merge', 'fusion', 'prism', 'lucky', 'unlock', 'boss', 'over', 'wave'].includes(name)) return;
+    if (this.voices > 46 && !['merge', 'fusion', 'prism', 'lucky', 'unlock', 'boss', 'over', 'wave', 'fanfare', 'jackpot', 'slain', 'rankup', 'combo', 'newcol', 'counter'].includes(name)) return;
     this.last[name] = now;
     const r = 1 + (Math.random() - 0.5) * 0.08;
     // levels are intentionally flat: combat chips stay quiet, the reward sounds (merge/fusion/prism)
@@ -151,6 +153,44 @@ class AudioSys {
       case 'card': [0, 7, 12].forEach((s, i) => this.osc('sine', 880 * Math.pow(2, s / 12), 880 * Math.pow(2, s / 12), 0.2, 0.09, i * 0.04)); break;
       case 'over': [0, -3, -7, -12].forEach((s, i) => this.osc('triangle', 330 * Math.pow(2, s / 12), 330 * Math.pow(2, s / 12), 0.35, 0.14, i * 0.16)); break;
       case 'revive': [0, 4, 7, 12, 16].forEach((s, i) => this.osc('sine', 262 * Math.pow(2, s / 12), 262 * Math.pow(2, s / 12), 0.4, 0.13, i * 0.07)); break;
+      // ---- v1.8 ----
+      case 'tick': this.osc('square', 1500 + p * 40, 1400, 0.03, 0.03); break;
+      case 'fanfare': // rising fanfare: brass-ish triad stabs, then a held major chord with shimmer
+        [0, 4, 7].forEach((s, i) => this.osc('sawtooth', 392 * Math.pow(2, s / 12), 392 * Math.pow(2, s / 12), 0.12, 0.05, i * 0.07));
+        [0, 4, 7, 12].forEach(s => this.osc('triangle', 523.25 * Math.pow(2, s / 12), 523.25 * Math.pow(2, s / 12), 0.7, 0.1, 0.24));
+        [12, 16, 19, 24].forEach((s, i) => this.osc('sine', 523.25 * Math.pow(2, s / 12), 523.25 * Math.pow(2, s / 12), 0.3, 0.06, 0.26 + i * 0.05));
+        this.noise(0.6, 0.06, 8000, 1, 'highpass', 0.24);
+        break;
+      case 'jackpot': // slot-machine jackpot: fast bell run + low boom + sparkle
+        for (let i = 0; i < 10; i++) this.osc('triangle', 660 * Math.pow(2, (i % 5) * 3 / 12 + Math.floor(i / 5)), 660, 0.12, 0.08, i * 0.045);
+        this.osc('sine', 110, 40, 0.7, 0.26, 0.05);
+        [0, 4, 7, 11, 14].forEach((s, i) => this.osc('sine', 880 * Math.pow(2, s / 12), 880 * Math.pow(2, s / 12), 0.9, 0.06, 0.45 + i * 0.04));
+        this.noise(0.8, 0.07, 9000, 1, 'highpass', 0.4);
+        break;
+      case 'combo': { // a rising scale: every chained merge is one step higher
+        const st = [0, 2, 4, 7, 9, 12, 14, 16][Math.max(0, Math.min(7, p - 2))];
+        [0, 4, 7].forEach((s, i) => this.osc('square', 523.25 * Math.pow(2, (st + s) / 12), 523.25 * Math.pow(2, (st + s) / 12), 0.1, 0.05, i * 0.035));
+        this.osc('sine', 1046.5 * Math.pow(2, st / 12), 1046.5 * Math.pow(2, st / 12), 0.25, 0.06, 0.1);
+        break;
+      }
+      case 'newcol':
+        this.osc('sine', 196, 392, 0.5, 0.12);
+        [0, 7, 12, 19].forEach((s, i) => this.osc('triangle', 587 * Math.pow(2, s / 12), 587 * Math.pow(2, s / 12), 0.45, 0.09, 0.1 + i * 0.07));
+        this.noise(0.5, 0.05, 6000, 1, 'highpass', 0.1);
+        break;
+      case 'slain':
+        this.osc('sine', 70, 30, 0.9, 0.34); this.noise(0.6, 0.18, 700, 0.8, 'lowpass', 0, 90);
+        [0, 4, 7, 12, 16, 19].forEach((s, i) => this.osc('triangle', 392 * Math.pow(2, s / 12), 392 * Math.pow(2, s / 12), 0.5, 0.11, 0.25 + i * 0.06));
+        for (let i = 0; i < 6; i++) this.osc('square', 1318 + i * 220, 1318 + i * 220, 0.05, 0.025, 0.5 + i * 0.06);
+        break;
+      case 'rankup':
+        [0, 5, 9, 12, 17].forEach((s, i) => this.osc('triangle', 659 * Math.pow(2, s / 12), 659 * Math.pow(2, s / 12), 0.16, 0.1, i * 0.05));
+        this.osc('sine', 1318, 2637, 0.3, 0.05, 0.22);
+        break;
+      case 'counter':
+        this.osc('sawtooth', 220, 880, 0.25, 0.07); this.noise(0.3, 0.12, 2000, 1, 'bandpass', 0, 6000);
+        [0, 7, 12].forEach((s, i) => this.osc('square', 440 * Math.pow(2, s / 12), 440 * Math.pow(2, s / 12), 0.12, 0.05, 0.15 + i * 0.05));
+        break;
     }
   }
 

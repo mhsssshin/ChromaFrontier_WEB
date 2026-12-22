@@ -1,5 +1,5 @@
 // Canvas 2D renderer: board, towers, enemies (greyscale -> tinted by hit color), effects, juice.
-import { Game, Ev, cellCenter, COLS, ROWS, WORLD_W, WORLD_H, PathInfo, posOn, Enemy } from './sim';
+import { Game, Ev, cellCenter, COLS, ROWS, WORLD_W, WORLD_H, PathInfo, posOn, Enemy, Spin } from './sim';
 import { Col, HEX, SPRITE, ENEMY, EnemyKind, ENEMY_KINDS, mergeResult, COMPLEMENT, Aff, isSupport, isAttacker, SUPPORT, isHidden } from './data';
 import { IMG, FX_ROWS, FX_SIZE, UNIT_W, UNIT_H, unitIndex } from './assets';
 
@@ -9,6 +9,14 @@ interface Line { pts: [number, number][]; col: string; w: number; t: number; dur
 interface Txt { x: number; y: number; s: string; col: string; t: number; dur: number; size: number; glow?: string; num?: number }
 interface Decal { x: number; y: number; col: string; r: number; rot: number; t: number }
 interface Banner { s: string; col: string; size: number; dur: number; t: number; glow?: string }
+/** v1.8 inline merge roulette over a tile (combat keeps running underneath) */
+export interface Roulette { idx: number; uid: number; t: number; dur: number; spin: Spin; col: Col; tier: number; done: boolean }
+/** v1.8 procedural shock-wave ring (gold or rainbow) and light pillar */
+interface Ring { x: number; y: number; t: number; dur: number; r: number; col: string; rainbow: boolean; w: number; delay: number }
+interface Pillar { x: number; y: number; t: number; dur: number; col: string }
+const RAINBOW = ['#ff4b4b', '#ff9630', '#ffd23c', '#36d36a', '#3c8cff', '#a65cff'];
+/** v1.8 roulette length (s) */
+export const ROULETTE_T = 1.3;
 /** cap on the canvas backing store (px) so big foldables / tablets don't exhaust GPU memory */
 const MAX_BACKING_PX = 4.2e6;
 
@@ -19,6 +27,8 @@ export interface ViewState {
   /** v1.4 desktop: cell under the mouse (-1 = none); shows its range and, with a tower selected, the merge preview */
   hover?: number;
   finger: { a: number; b: number } | null;
+  /** v1.8 drag guide: dotted arrow from a tower to its merge partner + destination highlight */
+  guide?: { a: number; b: number } | null;
   fingerPt: { x: number; y: number } | null;
   paused: boolean;
 }
@@ -45,6 +55,11 @@ export class Renderer {
   snowCount = 0;
   /** center-screen announcements (wave start, BOSS DOWN...): shown one at a time, never overlapping */
   banners: Banner[] = [];
+  /** v1.8 merge roulettes, shock-wave rings and light pillars; onRoulette fires when a roulette lands */
+  roulettes: Roulette[] = [];
+  rings: Ring[] = [];
+  pillars: Pillar[] = [];
+  onRoulette: ((r: Roulette) => void) | null = null;
   /** set when any cached canvas may have lost its pixels (GPU context loss, tab hidden, resize) */
   cachesDirty = false;
   private frameN = 0;
@@ -54,7 +69,7 @@ export class Renderer {
   enemySpr: Record<string, HTMLCanvasElement> = {};
   paths: PathInfo[] = [];
   /** localized short labels for weakness / resistance pop-ups */
-  labels = { weak: 'WEAK!', resist: 'RESIST', shift: 'SHIFT!', shield: 'SHIELD UP', summon: 'SUMMONS!', lucky: 'LUCKY MERGE!' };
+  labels = { weak: 'WEAK!', resist: 'RESIST', shift: 'SHIFT!', shield: 'SHIELD UP', summon: 'SUMMONS!', lucky: '✨ LUCKY ★+1!', slain: '💥 BOSS SLAIN!' };
 
   constructor(cv: HTMLCanvasElement) {
     this.cv = cv;
@@ -207,12 +222,25 @@ export class Renderer {
         this.shake(10); this.flash('#ffffff', 0.55);
         this.anim('ring', ev.x, ev.y, 4, 0.6);
         for (const c of ['R', 'B', 'Y', 'O', 'G', 'P'] as Col[]) this.burst(ev.x, ev.y, HEX[c], 14, 5);
+        // v1.8 last hit: gold + rainbow shock waves and a gold / shard shower over the whole board
+        this.ring(ev.x, ev.y, 3.4, '#ffd84a', false, 0.7, 0.22);
+        this.ring(ev.x, ev.y, 4.6, '', true, 0.9, 0.16, 0.12);
+        this.shower(46);
         // center-of-board banner, queued so it never overlaps the next wave's banner and never clips
-        this.banner('BOSS DOWN!', '#ffe14d', 0.9, 1.6);
+        this.banner(this.labels.slain, '#ffe14d', 0.9, 1.7, '#ff7a2a');
         break;
       case 'merge': {
         const [x, y] = cellCenter(ev.idx);
         const big = ev.kind === 'prism';
+        if (ev.spin) {
+          // v1.8 the result is revealed by the roulette (a light pop now, the big moment when it lands)
+          this.roulettes = this.roulettes.filter(r => r.idx !== ev.idx);
+          this.roulettes.push({ idx: ev.idx, uid: game.grid[ev.idx]?.id ?? -1, t: 0, dur: ROULETTE_T, spin: ev.spin, col: ev.col, tier: ev.tier, done: false });
+          this.anim('ring', x, y, 1.6, 0.35);
+          this.burst(x, y, HEX[ev.col], 10, 2.4);
+          this.shake(2);
+          break;
+        }
         this.anim('ring', x, y, big ? 3.2 : 1.8, big ? 0.6 : 0.4);
         this.anim('sparkle', x, y - 0.2, big ? 2 : 1.3, 0.45);
         this.burst(x, y, HEX[ev.col], big ? 40 : 16, big ? 5 : 3);
@@ -245,14 +273,25 @@ export class Renderer {
         break;
       case 'gold': break;
       case 'lucky': {
-        // golden shock wave: the merge jumped one extra tier
+        // golden shock wave: the merge jumped one extra tier (v1.8: when a roulette spins, it waits for it to land)
+        if (this.roulettes.some(r => r.idx === ev.idx && !r.done)) break;
         const [x, y] = cellCenter(ev.idx);
-        this.anim('ring', x, y, 4.2, 0.7);
-        this.anim('holy', x, y, 2.2, 0.5);
-        this.burst(x, y, '#ffd84a', 46, 5.5);
-        this.burst(x, y, '#fff6c0', 18, 3);
-        this.flash('#ffe9a0', 0.4); this.shake(7);
-        this.banner(this.labels.lucky, '#ffd84a', 0.8, 1.3, '#ff9a2a');
+        this.luckyFx(x, y, ev.tier);
+        break;
+      }
+      case 'jackpot': {
+        if (this.roulettes.some(r => r.idx === ev.idx && !r.done)) break;
+        const [x, y] = cellCenter(ev.idx);
+        this.jackpotFx(x, y, ev.col);
+        break;
+      }
+      case 'newcol': {
+        // v1.8 first secondary / prism of a color this run: a light pillar over the tile
+        const [x, y] = cellCenter(ev.idx);
+        const c = ev.col === 'W' ? '#fffbe0' : ev.col === 'K' ? '#b07cff' : HEX[ev.col];
+        this.pillars.push({ x, y, t: 0, dur: 1.5, col: c });
+        this.ring(x, y, 2.6, c, false, 0.7, 0.16);
+        this.burst(x, y - 0.4, c, 22, 3.6);
         break;
       }
       case 'unlock': {
@@ -309,6 +348,41 @@ export class Renderer {
   }
   corePos(): [number, number] { const p = this.paths[0]?.pts; if (!p) return [6.5, 6.75]; const l = p[p.length - 1]; return [l[0], l[1]]; }
   shake(a: number) { this.shakeA = Math.min(14, Math.max(this.shakeA, a)); }
+  /** v1.8 expanding shock-wave ring (world units); rainbow = six colored arcs */
+  ring(x: number, y: number, r: number, col: string, rainbow: boolean, dur: number, w: number, delay = 0) {
+    if (this.rings.length > 24) this.rings.shift();
+    this.rings.push({ x, y, r, col, rainbow, dur, w, t: -delay, delay });
+  }
+  /** v1.8 gold coins + cyan shards raining over the board */
+  shower(n: number) {
+    for (let i = 0; i < n; i++) {
+      if (this.parts.length > 500) this.parts.shift();
+      const shard = i % 3 === 0;
+      this.parts.push({ x: 0.6 + Math.random() * (WORLD_W - 1.2), y: -0.2 - Math.random() * 1.2, vx: (Math.random() - 0.5) * 0.8, vy: 1 + Math.random() * 2, life: 0, max: 1.3 + Math.random() * 0.8, col: shard ? '#7fe9ff' : '#ffd84a', size: shard ? 0.1 : 0.12, g: 3.2 });
+    }
+  }
+  /** v1.8 Lucky Merge result: hit flash, gold + rainbow double shock wave, star / spark shards, a light shake, big banner */
+  luckyFx(x: number, y: number, tier: number) {
+    this.ring(x, y, 3.2, '#ffd84a', false, 0.6, 0.2);
+    this.ring(x, y, 4.4, '', true, 0.8, 0.14, 0.1);
+    this.anim('holy', x, y, 2.2, 0.5);
+    this.anim('sparkle', x, y - 0.2, 2, 0.5);
+    this.burst(x, y, '#ffd84a', 40, 5.5);
+    this.burst(x, y, '#fff6c0', 16, 3);
+    for (const c of RAINBOW) this.burst(x, y, c, 4, 4.5);
+    this.flash('#ffe9a0', 0.4); this.shake(6);
+    this.text(x, y - 0.65, '★' + tier, '#ffe14d', 0.6, 1.0);
+    this.banner(this.labels.lucky, '#ffd84a', 0.85, 1.4, '#ff9a2a');
+  }
+  /** v1.8 hidden jackpot: the merged tower turned into a hidden tower (the banner text comes from main.ts) */
+  jackpotFx(x: number, y: number, col: Col) {
+    this.ring(x, y, 3.6, HEX[col], false, 0.7, 0.22);
+    this.ring(x, y, 5, '', true, 1, 0.16, 0.12);
+    this.pillars.push({ x, y, t: 0, dur: 1.4, col: HEX[col] });
+    for (const c of RAINBOW) this.burst(x, y, c, 8, 5);
+    this.burst(x, y, '#ffffff', 20, 3.5);
+    this.flash('#ffffff', 0.5); this.shake(8);
+  }
   flash(col: string, a: number) { this.flashCol = col; this.flashA = Math.max(this.flashA, a); }
 
   // ---------------- background ----------------
@@ -543,8 +617,11 @@ export class Renderer {
       const [x, y] = cellCenter(i);
       const bornK = Math.min(1, (game.time - u.born) / 0.25);
       const pop = bornK < 1 ? 0.6 + 0.4 * easeOutBack(bornK) : 1;
-      this.drawUnit(u.col, u.tier, this.wx(x), this.wy(y), cs * pop, u.kick, u.flash, u.id, game.hasteAura[i] > 0, u.col === 'J' ? 1 : game.bpLv(u.col));
+      this.drawUnit(u.col, u.tier, this.wx(x), this.wy(y), cs * pop, u.kick, u.flash, u.id, game.hasteAura[i] > 0 || game.comboBuffT > 0 || game.counterT > 0, u.col === 'J' ? 1 : game.bpLv(u.col));
     }
+
+    // v1.8 light pillars (first color of a run, hidden jackpot) and merge roulettes over their tiles
+    this.drawPillars(dt);
 
     // projectiles
     for (const p of game.projs) {
@@ -592,6 +669,7 @@ export class Renderer {
       g.restore();
     }
     this.anims = this.anims.filter(a => a.t < a.dur);
+    this.drawRings(dt);
 
     // particles
     for (const p of this.parts) {
@@ -617,6 +695,8 @@ export class Renderer {
     g.globalAlpha = 1;
     this.txts = this.txts.filter(t => t.t < t.dur);
     this.drawBanner(dt);
+    // v1.8 roulettes on top of texts and banners: the reel is the moment to watch
+    this.drawRoulettes(game, dt);
 
     // dragged unit on top (v1.4: the merge / fusion preview also follows a click-selected tower)
     if (vs.drag) {
@@ -644,6 +724,9 @@ export class Renderer {
       }
     }
 
+    // v1.8 drag guide: dotted arrow to the merge partner + destination highlight (tutorial and idle early waves)
+    const gd = vs.finger || vs.guide;
+    if (gd && game.grid[gd.a] && game.grid[gd.b]) this.drawMergeGuide(gd.a, gd.b);
     // tutorial finger
     if (vs.finger) {
       const [ax, ay] = this.cellScreen(vs.finger.a);
@@ -746,6 +829,174 @@ export class Renderer {
     g.globalAlpha = 1;
   }
 
+  /** v1.8 curved dotted arrow from tower a to its merge partner b, a ring on a and a pulsing highlight on b */
+  drawMergeGuide(a: number, b: number) {
+    const g = this.g, cs = this.cs;
+    const [ax, ay] = this.cellScreen(a), [bx, by] = this.cellScreen(b);
+    const pulse = 0.5 + 0.5 * Math.sin(this.t * 6);
+    // destination: glowing frame + soft fill
+    g.save();
+    rr(g, bx - cs * 0.5, by - cs * 0.5, cs, cs, cs * 0.18);
+    g.fillStyle = `rgba(255,225,77,${0.12 + 0.12 * pulse})`; g.fill();
+    g.shadowColor = '#ffe14d'; g.shadowBlur = cs * 0.35 * (0.6 + 0.4 * pulse);
+    g.lineWidth = Math.max(2.5, cs * 0.07); g.strokeStyle = '#ffe14d'; g.stroke();
+    g.restore();
+    // source: a thin ring
+    g.beginPath(); g.arc(ax, ay, cs * 0.46, 0, 7); g.lineWidth = 2; g.strokeStyle = 'rgba(255,255,255,0.7)'; g.stroke();
+    // the arrow: a quadratic curve bowed upward, dashes flowing toward the target
+    const mx = (ax + bx) / 2, my = (ay + by) / 2;
+    const dx = bx - ax, dy = by - ay, d = Math.hypot(dx, dy) || 1;
+    const bow = Math.min(cs * 0.9, d * 0.35);
+    const cx = mx + (dy / d) * bow * (dx >= 0 ? -1 : 1), cy = my - Math.abs(dx / d) * bow;
+    const end = 0.42 * cs; // stop short of the target center
+    const tx = bx - (bx - cx) / Math.hypot(bx - cx, by - cy) * end, ty = by - (by - cy) / Math.hypot(bx - cx, by - cy) * end;
+    g.save();
+    g.lineCap = 'round';
+    g.setLineDash([cs * 0.16, cs * 0.12]); g.lineDashOffset = -this.t * cs * 1.2;
+    g.beginPath(); g.moveTo(ax, ay); g.quadraticCurveTo(cx, cy, tx, ty);
+    g.lineWidth = Math.max(5, cs * 0.13); g.strokeStyle = 'rgba(26,21,48,0.75)'; g.stroke();
+    g.lineWidth = Math.max(3, cs * 0.075); g.strokeStyle = '#ffe14d'; g.stroke();
+    g.setLineDash([]);
+    // arrowhead along the curve's end tangent
+    const ang = Math.atan2(ty - cy, tx - cx), h = cs * 0.3;
+    g.beginPath();
+    g.moveTo(tx + Math.cos(ang) * h * 0.35, ty + Math.sin(ang) * h * 0.35);
+    g.lineTo(tx + Math.cos(ang + 2.5) * h, ty + Math.sin(ang + 2.5) * h);
+    g.lineTo(tx + Math.cos(ang - 2.5) * h, ty + Math.sin(ang - 2.5) * h);
+    g.closePath();
+    g.fillStyle = '#ffe14d'; g.strokeStyle = '#1a1530'; g.lineWidth = 2; g.fill(); g.stroke();
+    g.restore();
+  }
+  /** v1.8 roulette: a slot window over the tile cycling ★+1 / hidden silhouettes / ★, slowing down onto the result */
+  private drawRoulettes(game: Game, dt: number) {
+    if (!this.roulettes.length) return;
+    const g = this.g, cs = this.cs;
+    const SYMS: ('star' | 'plain' | Col)[] = ['star', 'Z', 'plain', 'Q', 'star', 'U', 'plain', 'T', 'star', 'N'];
+    for (const r of this.roulettes) {
+      r.t += dt;
+      const u = game.grid[r.idx];
+      if (!u || u.id !== r.uid) r.t = Math.max(r.t, r.dur); // merged again / moved: land at once
+      const k = Math.min(1, r.t / r.dur);
+      if (k >= 1 && !r.done) { r.done = true; this.landRoulette(r); continue; }
+      if (r.done) continue;
+      const [x, y] = this.cellScreen(r.idx);
+      const w = cs * 1.05, h = cs * 0.62, top = y - cs * 0.78;
+      // the final symbol for the outcome; the reel decelerates onto it (ease-out cubic)
+      const fin = r.spin === 'star' ? 0 : r.spin === 'hidden' ? Math.max(1, SYMS.indexOf(r.col)) : 2;
+      const steps = 18 + fin;
+      const pos = steps * (1 - Math.pow(1 - k, 3));
+      const i0 = Math.floor(pos), frac = pos - i0;
+      g.save();
+      rr(g, x - w / 2, top, w, h, h * 0.3);
+      g.fillStyle = '#140f2ee8'; g.fill();
+      g.lineWidth = Math.max(2, cs * 0.05); g.strokeStyle = `hsl(${(this.t * 300) % 360},90%,65%)`; g.stroke();
+      g.clip();
+      for (let j = -1; j <= 1; j++) {
+        const sym = SYMS[(((i0 + j) % SYMS.length) + SYMS.length) % SYMS.length];
+        const sy = top + h / 2 + (j - frac) * h * 0.9;
+        this.drawRouletteSym(sym, x, sy, h * 0.78);
+      }
+      g.restore();
+      // little pointer arrows on both sides
+      g.fillStyle = '#ffe14d';
+      for (const sx of [-1, 1]) { g.beginPath(); g.moveTo(x + sx * (w / 2 + cs * 0.02), top + h / 2); g.lineTo(x + sx * (w / 2 + cs * 0.12), top + h / 2 - cs * 0.07); g.lineTo(x + sx * (w / 2 + cs * 0.12), top + h / 2 + cs * 0.07); g.closePath(); g.fill(); }
+    }
+    this.roulettes = this.roulettes.filter(r => !r.done);
+  }
+  private drawRouletteSym(sym: 'star' | 'plain' | Col, x: number, y: number, s: number) {
+    const g = this.g;
+    if (sym === 'star') {
+      star(g, x - s * 0.28, y, s * 0.3, '#ffd84a');
+      g.font = `${Math.round(s * 0.5)}px Jua, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle';
+      g.lineWidth = 3; g.strokeStyle = '#1a1530'; g.strokeText('+1', x + s * 0.22, y); g.fillStyle = '#ffe14d'; g.fillText('+1', x + s * 0.22, y);
+    } else if (sym === 'plain') {
+      star(g, x, y, s * 0.3, '#c9c4e8');
+    } else {
+      // a hidden tower's silhouette with a light glint
+      g.save(); g.globalAlpha = 0.9;
+      drawHidden(g, sym, 1, x, y + s * 0.06, s * 1.05, this.t);
+      g.restore();
+      g.fillStyle = '#ffffffcc'; g.beginPath(); g.arc(x + s * 0.26, y - s * 0.22, s * 0.05, 0, 7); g.fill();
+    }
+  }
+  private landRoulette(r: Roulette) {
+    const [x, y] = cellCenter(r.idx);
+    if (r.spin === 'star') this.luckyFx(x, y, r.tier);
+    else if (r.spin === 'hidden') this.jackpotFx(x, y, r.col);
+    else { this.anim('sparkle', x, y - 0.2, 1.3, 0.4); this.text(x, y - 0.6, '★' + r.tier, '#ffe14d', 0.5, 0.9); }
+    this.onRoulette?.(r);
+  }
+  private drawRings(dt: number) {
+    if (!this.rings.length) return;
+    const g = this.g, cs = this.cs;
+    for (const r of this.rings) {
+      r.t += dt;
+      if (r.t < 0) continue;
+      const k = r.t / r.dur; if (k >= 1) continue;
+      const rad = r.r * (1 - Math.pow(1 - k, 3)) * cs * 0.5;
+      g.globalAlpha = 1 - k;
+      g.lineWidth = Math.max(1.5, r.w * cs * (1 - k * 0.7));
+      if (r.rainbow) RAINBOW.forEach((c, i) => { g.beginPath(); g.strokeStyle = c; g.arc(this.wx(r.x), this.wy(r.y), rad, i * Math.PI / 3 + k * 2, (i + 1) * Math.PI / 3 + k * 2); g.stroke(); });
+      else { g.beginPath(); g.strokeStyle = r.col; g.arc(this.wx(r.x), this.wy(r.y), rad, 0, 7); g.stroke(); }
+    }
+    g.globalAlpha = 1;
+    this.rings = this.rings.filter(r => r.t < r.dur);
+  }
+  private drawPillars(dt: number) {
+    if (!this.pillars.length) return;
+    const g = this.g, cs = this.cs;
+    for (const p of this.pillars) {
+      p.t += dt;
+      const k = p.t / p.dur; if (k >= 1) continue;
+      const a = k < 0.15 ? k / 0.15 : 1 - (k - 0.15) / 0.85;
+      const x = this.wx(p.x), yb = this.wy(p.y + 0.4), yt = this.wy(-0.2);
+      const w = cs * (0.5 + 0.3 * Math.sin(k * Math.PI));
+      const lg = g.createLinearGradient(0, yb, 0, yt);
+      lg.addColorStop(0, hexA(p.col, 0.7 * a)); lg.addColorStop(1, hexA(p.col, 0));
+      g.save(); g.globalCompositeOperation = 'lighter';
+      g.fillStyle = lg; g.fillRect(x - w / 2, yt, w, yb - yt);
+      g.fillStyle = `rgba(255,255,255,${0.5 * a})`; g.fillRect(x - w * 0.12, yt, w * 0.24, yb - yt);
+      g.restore();
+    }
+    this.pillars = this.pillars.filter(p => p.t < p.dur);
+  }
+  /** v1.8 hidden-tower halo: two breathing radial auras, a counter-rotating rune ring and orbiting twinkles (stronger per tier) */
+  private hiddenHalo(col: Col, tier: number, x: number, y: number, size: number, id: number) {
+    const g = this.g, c = HEX[col], t = this.t + id * 0.37;
+    const br = 0.5 + 0.5 * Math.sin(t * 2.2);
+    const R = size * (0.62 + 0.05 * tier + 0.04 * br);
+    const rg = g.createRadialGradient(x, y, size * 0.1, x, y, R);
+    rg.addColorStop(0, hexA(c, 0.32 + 0.05 * tier)); rg.addColorStop(0.55, hexA(c, 0.12 + 0.03 * tier)); rg.addColorStop(1, hexA(c, 0));
+    g.fillStyle = rg; g.beginPath(); g.arc(x, y, R, 0, 7); g.fill();
+    // second, wider aura: a pale gold glow breathing out of phase with the first
+    const br2 = 0.5 + 0.5 * Math.sin(t * 2.2 + Math.PI);
+    const R2 = size * (0.74 + 0.06 * tier + 0.06 * br2);
+    const rg2 = g.createRadialGradient(x, y, size * 0.35, x, y, R2);
+    rg2.addColorStop(0, 'rgba(255,240,190,0)'); rg2.addColorStop(0.7, `rgba(255,236,170,${(0.08 + 0.025 * tier) * (0.6 + 0.4 * br2)})`); rg2.addColorStop(1, 'rgba(255,236,170,0)');
+    g.fillStyle = rg2; g.beginPath(); g.arc(x, y, R2, 0, 7); g.fill();
+    g.save(); g.translate(x, y); g.rotate(-t * 0.6);
+    g.setLineDash([size * 0.05, size * 0.09]); g.lineWidth = Math.max(1, size * 0.022); g.strokeStyle = hexA(c, 0.55 + 0.06 * tier);
+    g.beginPath(); g.arc(0, 0, size * (0.53 + 0.02 * tier), 0, 7); g.stroke(); g.setLineDash([]);
+    // counter-rotating rune ticks (6 + tier marks) just outside the dashed ring
+    g.rotate(t * 1.3); g.strokeStyle = hexA(c, 0.35 + 0.08 * tier); g.lineWidth = Math.max(1, size * 0.03);
+    const m = 6 + tier, r1 = size * (0.6 + 0.02 * tier), r2 = r1 + size * 0.05;
+    g.beginPath();
+    for (let i = 0; i < m; i++) { const a = i * Math.PI * 2 / m; g.moveTo(Math.cos(a) * r1, Math.sin(a) * r1); g.lineTo(Math.cos(a) * r2, Math.sin(a) * r2); }
+    g.stroke();
+    g.restore();
+    const n = 2 + tier;
+    for (let i = 0; i < n; i++) {
+      const a = t * 1.1 + i * Math.PI * 2 / n, rad = size * (0.5 + 0.06 * Math.sin(t * 3 + i));
+      const tw = Math.max(0, Math.sin(t * 4 + i * 1.7));
+      if (tw < 0.15) continue;
+      const sx = x + Math.cos(a) * rad, sy = y + Math.sin(a) * rad * 0.8, r = size * 0.05 * tw;
+      g.globalAlpha = 0.9 * tw; g.fillStyle = '#ffffff';
+      g.beginPath(); g.moveTo(sx, sy - r * 2); g.lineTo(sx + r * 0.5, sy); g.lineTo(sx, sy + r * 2); g.lineTo(sx - r * 0.5, sy); g.closePath(); g.fill();
+      g.beginPath(); g.moveTo(sx - r * 2, sy); g.lineTo(sx, sy + r * 0.5); g.lineTo(sx + r * 2, sy); g.lineTo(sx, sy - r * 0.5); g.closePath(); g.fill();
+    }
+    g.globalAlpha = 1;
+  }
+
   drawGhostTrail(ax: number, ay: number, x: number, y: number) {
     const g = this.g;
     g.setLineDash([8, 8]); g.lineWidth = 4; g.strokeStyle = '#ffffff';
@@ -776,6 +1027,7 @@ export class Renderer {
       const bob = Math.sin(this.t * 3 + id) * size * 0.025;
       if (hasted) { g.beginPath(); g.arc(x, y + size * 0.3, size * 0.32, 0, 7); g.strokeStyle = '#fffbe088'; g.lineWidth = 2; g.stroke(); }
       if (this.winter) this.snowPile(x, y + size * 0.27, size * 0.24, size * 0.05);
+      this.hiddenHalo(col, tier, x, y + bob, size, id);
       drawHidden(g, col, tier, x, y + bob, size * (1 - kick * 0.06), this.t + id * 0.37);
       if (flash > 0) {
         g.globalAlpha = flash * 0.6; g.fillStyle = '#ffffff';

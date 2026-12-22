@@ -116,14 +116,14 @@ await test('tutorial: first merge < 5s, two guided summons (Yellow, Red), then a
   const t0 = Date.now();
   await dragCell(page, 11, 13);
   const st = await G(page, () => ({ a: window.__cf.game.grid[11], b: window.__cf.game.grid[13], tut: window.__cf.S.tut, merges: window.__cf.game.stats.merges }));
-  assert(!st.a && st.b && st.b.col === 'R' && st.b.tier === 2, 'Red1+Red1=Red2');
+  assert(!st.a && st.b && st.b.col === 'R' && st.b.tier === 3, 'v1.8: the first merge is a guaranteed Lucky Merge: Red1+Red1=Red3');
   assert(st.tut === 2 && Date.now() - t0 < 5000, 'tutorial advanced to summon step');
   await page.waitForTimeout(150);
   await page.screenshot({ path: `${SHOTS}/desktop_merge_flash.png` });
   await page.click('#btnSummon');
   await page.click('#btnSummon');
   const st2 = await G(page, () => ({ tut: window.__cf.S.tut, cols: window.__cf.game.grid.filter(Boolean).map(u => u.col + u.tier).sort().join(','), finger: window.__cf.vs.finger }));
-  assert(st2.tut === 4 && st2.cols === 'R1,R2,Y1', 'guided summons gave Yellow then Red: ' + JSON.stringify(st2));
+  assert(st2.tut === 4 && st2.cols === 'R1,R3,Y1', 'guided summons gave Yellow then Red: ' + JSON.stringify(st2));
   await page.waitForTimeout(200);
   const fin = await G(page, () => window.__cf.vs.finger);
   assert(fin, 'finger shows the fusion');
@@ -143,7 +143,7 @@ await test('tutorial: first merge < 5s, two guided summons (Yellow, Red), then a
 await test('merge rules: fusion (R+Y=O), prism (O+B=W, O+G=K), joker, invalid swap', async () => {
   const { page, ctx } = await open();
   const r = await G(page, () => {
-    const g = window.__cf.game; g.grid.fill(null);
+    const g = window.__cf.game; g.grid.fill(null); g.stats.merges = 5; // past the v1.8 early roulette
     g.place(0, 'R', 1); g.place(1, 'Y', 1); g.drop(0, 1); const o = g.grid[1];
     g.place(2, 'B', 1); g.drop(2, 1); const w = g.grid[1];
     g.place(5, 'O', 2); g.place(6, 'G', 2); g.drop(5, 6); const k = g.grid[6];
@@ -161,7 +161,7 @@ await test('merge rules: fusion (R+Y=O), prism (O+B=W, O+G=K), joker, invalid sw
 
 await test('waves progress and every 5th wave is a boss; boss kill -> happytime -> midgame -> 3 skill cards', async () => {
   const { page, errors, ctx } = await open({ query: '?nosdk=1&test=1&adfast=1' });
-  await G(page, () => { window.__cf.S.tut = 0; });
+  await G(page, () => { window.__cf.S.tut = 0; window.__cf.game.firstCardGiven = true; }); // v1.8 wave-3 card is tested on its own
   await page.waitForFunction(() => window.__cf.game.wave === 1, null, { timeout: 6000 });
   for (let w = 1; w <= 3; w++) {
     await clearWave(page);
@@ -260,19 +260,26 @@ await test('game over -> shards saved -> revive (rewarded) -> game over again ->
   const { page, errors, ctx } = await open({ query: '?nosdk=1&test=1&adfast=1' });
   await G(page, () => { window.__cf.S.tut = 0; const g = window.__cf.game; g.grid.fill(null); g.wave = 6; g.coreHp = 1; g.speed = 2; });
   await page.waitForFunction(() => window.__cf.S.mode === 'over', null, { timeout: 30000 });
-  await page.waitForSelector('[data-a=revad]', { timeout: 5000 });
+  await page.waitForSelector('[data-a=revfree]', { timeout: 5000 });
   await page.screenshot({ path: `${SHOTS}/desktop_game_over.png` });
   const st = await G(page, () => ({ shards: window.__cf.save.shards, raw: localStorage.getItem('chromaFrontier.save.v1'), playing: window.__cf.sdk.isPlaying }));
   assert(st.shards > 0 && JSON.parse(st.raw).shards === st.shards, 'shards persisted');
   assert(!st.playing, 'gameplayStop on game over');
-  await page.click('[data-a=revad]');
+  assert(await page.locator('[data-a=revad]').count() === 0, 'v1.8: the first continue is free (no ad)');
+  await page.click('[data-a=revfree]');
   await page.waitForFunction(() => window.__cf.S.mode === 'play', null, { timeout: 8000 });
   const rv = await G(page, () => ({ hp: window.__cf.game.coreHp, max: window.__cf.game.coreMax, revived: window.__cf.game.revived, behind: window.__cf.game.enemies.filter(e => e.alive).every(e => e.s <= 0.5) }));
-  assert(rv.revived && rv.hp === Math.ceil(rv.max / 2) && rv.behind, 'revive: 50% core + enemies pushed back ' + JSON.stringify(rv));
+  assert(rv.revived && rv.hp === rv.max && rv.behind, 'revive: full core + enemies pushed back ' + JSON.stringify(rv));
+  // the 2nd continue is the rewarded ad (or shards)
+  await G(page, () => { window.__cf.game.coreHp = 1; });
+  await page.waitForFunction(() => window.__cf.S.mode === 'over', null, { timeout: 30000 });
+  await page.waitForSelector('[data-a=revad]', { timeout: 5000 });
+  await page.click('[data-a=revad]');
+  await page.waitForFunction(() => window.__cf.S.mode === 'play' && window.__cf.game.revivesUsed === 2, null, { timeout: 8000 });
   await G(page, () => { window.__cf.game.coreHp = 1; });
   await page.waitForFunction(() => window.__cf.S.mode === 'over', null, { timeout: 30000 });
   await page.waitForSelector('[data-a=again]');
-  assert(await page.locator('[data-a=revad]').count() === 0, 'revive offered only once per run');
+  assert(await page.locator('[data-a=revad], [data-a=revfree], [data-a=revgem]').count() === 0, 'two continues per run at most');
   await G(page, () => { window.__cf.S.lastMidgame = -1e9; window.__cf.S.lastRewarded = -1e9; });
   await page.click('[data-a=again]');
   await page.waitForFunction(() => window.__cf.S.mode === 'play' && window.__cf.game.wave <= 1 && !window.__cf.game.revived, null, { timeout: 8000 });
@@ -345,7 +352,7 @@ await test('mobile portrait 390x844: touch drag merges, summon tap works, no ove
   await page.waitForTimeout(800);
   await touchDrag(page, 11, 13);
   const st = await G(page, () => ({ b: window.__cf.game.grid[13], tut: window.__cf.S.tut }));
-  assert(st.b && st.b.tier === 2, 'touch merge');
+  assert(st.b && st.b.tier === 3, 'touch merge (v1.8 guaranteed ★+1 on the first merge)');
   await page.tap('#btnSummon');
   assert(await G(page, () => window.__cf.game.stats.summons) === 1, 'tap summon');
   const ov = await G(page, () => { const r = document.getElementById('controls').getBoundingClientRect(); return { bottom: r.bottom, h: innerHeight, sw: document.scrollingElement.scrollWidth, w: innerWidth }; });
@@ -392,7 +399,7 @@ await test('real CrazyGames SDK (local environment on localhost): init, events, 
   const { page, errors, ctx } = await open({ query: '?test=1', realSdk: true });
   const env = await G(page, () => ({ real: window.__cf.sdk.real, env: window.__cf.sdk.env }));
   assert(env.real && env.env === 'local', 'real SDK local env: ' + JSON.stringify(env));
-  await G(page, () => { window.__cf.S.tut = 0; });
+  await G(page, () => { window.__cf.S.tut = 0; window.__cf.game.firstCardGiven = true; });
   await page.waitForFunction(() => window.__cf.game.wave === 1);
   await clearWave(page);
   await page.waitForSelector('#adBoost:not(.hidden)', { timeout: 8000 });
@@ -603,7 +610,8 @@ async function auditBoard(fr) {
     const cf = window.__cf, L = cf.layoutInfo(), R = cf.R;
     const W = innerWidth, H = innerHeight;
     const hud = document.getElementById('hud').getBoundingClientRect();
-    const rec = document.getElementById('recipes').getBoundingClientRect();
+    // v1.8: on portrait the recipes are a drawer; the always-on mini leaderboard bar takes their slot
+    const rec = document.getElementById(innerWidth / innerHeight >= 1.1 ? 'recipes' : 'minilb').getBoundingClientRect();
     const ctl = document.getElementById('controls').getBoundingClientRect();
     const bw = L.cs * 7, bh = L.cs * 7.35;
     // towers / cells: the cell centre used for drawing and picking must land inside its tile and map back to itself
@@ -715,7 +723,7 @@ await test('v1.1.1 mid-game fold/unfold + GPU cache loss during BOSS DOWN -> nex
   await page.screenshot({ path: `${SHOTS}/v111_midgame_folded.png` });
   const info = await fr.evaluate(() => ({ L: window.__cf.layoutInfo(), grid: window.__cf.game.grid.map((u, i) => u ? i : -1).filter(i => i >= 0) }));
   console.log('   banners at boss kill', JSON.stringify(q1), 'at next wave', JSON.stringify(q2), 'rebuilds', info.L.rebuilds);
-  assert(q1.includes('BOSS DOWN!'), 'BOSS DOWN banner queued');
+  assert(q1.some(s => /BOSS SLAIN/.test(s)), 'BOSS SLAIN banner queued');
   assert(q2.length >= 1 && q2.length <= 2, 'banners are queued one at a time');
   assert(info.L.rebuilds >= 1, 'lost caches were detected and rebuilt');
   assert(JSON.stringify(info.grid.slice(0, placed.length)) === JSON.stringify(placed) || info.grid.length >= 1, 'towers kept');
@@ -812,7 +820,7 @@ await test('v1.2 game over: daily challenge card (seed + reward) starts today\'s
 
 await test('v1.2 no-ads game over offers a free revive instead of a dead ad button', async () => {
   const { page, ctx } = await open({ query: '?nosdk=1&test=1&adfail=1' });
-  await G(page, () => { window.__cf.S.tut = 0; });
+  await G(page, () => { window.__cf.S.tut = 0; window.__cf.game.firstCardGiven = true; });
   await page.waitForFunction(() => window.__cf.game.wave === 1);
   // the first rewarded offer fails (no fill) -> the session knows ads are down
   await clearWave(page);
@@ -957,7 +965,7 @@ await test('v1.3 rewarded tile unlock: between waves only, at most 2 per run, Ad
 
 await test('v1.3 Basic Launch (adsDown): market reroll + tile unlock + supply drop fall back, no dead ad buttons', async () => {
   const { page, ctx } = await open({ query: '?nosdk=1&test=1&adfail=1' });
-  await G(page, () => { window.__cf.S.tut = 0; });
+  await G(page, () => { window.__cf.S.tut = 0; window.__cf.game.firstCardGiven = true; });
   await page.waitForFunction(() => window.__cf.game.wave === 1);
   await clearWave(page);
   await page.waitForFunction(() => window.__cf.game.phase === 'break');
@@ -1004,7 +1012,7 @@ await test('v1.3 save v2 -> v3: shards, upgrades, missions, maps and daily strea
 
 await test('v1.3 AUTO-WAVE: waves 1-2 flow on their own; OFF holds the break before wave 3+ until FIGHT WAVE', async () => {
   const { page, errors, ctx } = await open();
-  await G(page, () => { window.__cf.S.tut = 0; });
+  await G(page, () => { window.__cf.S.tut = 0; window.__cf.game.firstCardGiven = true; });
   await page.waitForFunction(() => window.__cf.game.wave === 1);
   await clearWave(page);
   await page.waitForFunction(() => window.__cf.game.wave === 2, null, { timeout: 10000 });
@@ -1034,8 +1042,8 @@ await test('v1.3 Lucky Merge (seeded) + blueprints: chest cards, level-up with s
   const lk = await G(page, () => {
     const Game = window.__cf.game.constructor;
     const mul = a => () => { a |= 0; a = a + 0x6D2B79F5 | 0; let x = Math.imul(a ^ a >>> 15, 1 | a); x = x + Math.imul(x ^ x >>> 7, 61 | x) ^ x; return ((x ^ x >>> 14) >>> 0) / 4294967296; };
-    const run = seed => { const g = new Game({ luckyMerge: 5 }, mul(seed)); let n = 0; for (let k = 0; k < 400; k++) { g.grid.fill(null); g.place(5, 'R', 1); g.place(6, 'R', 1); g.drop(5, 6); if (g.grid[6].tier === 3) n++; } return n; };
-    const none = (() => { const g = new Game({}, mul(9)); g.grid.fill(null); g.place(5, 'R', 1); g.place(6, 'R', 1); g.drop(5, 6); return g.grid[6].tier; })();
+    const run = seed => { const g = new Game({ luckyMerge: 5 }, mul(seed)); g.stats.merges = 5; let n = 0; for (let k = 0; k < 400; k++) { g.grid.fill(null); g.place(5, 'R', 1); g.place(6, 'R', 1); g.drop(5, 6); if (g.grid[6].tier === 3) n++; } return n; };
+    const none = (() => { const g = new Game({}, mul(9)); g.stats.merges = 5; g.grid.fill(null); g.place(5, 'R', 1); g.place(6, 'R', 1); g.drop(5, 6); return g.grid[6].tier; })();
     return { a: run(42), b: run(42), none };
   });
   assert(lk.a === lk.b && lk.a > 30 && lk.a < 95 && lk.none === 2, 'lucky ~15% and deterministic per seed ' + JSON.stringify(lk));
@@ -1356,7 +1364,7 @@ await test('v1.4 layout: key hint bar clear of board/panels at 1280x720 (EN+KO),
     await page.evaluate(() => document.getElementById('btnPause').click());
     const p = await sheetFit(page);
     assert(p.hOverflow <= 0 && p.inView && p.badgeIn && p.badgeH <= p.badgeLine && p.badgeOverflow <= 1, 'pause sheet + badge fit ' + JSON.stringify(p));
-    await G(page, () => { const cf = window.__cf; cf.S.mode = 'play'; cf.game.revived = true; cf.game.wave = 9; cf.game.over = true; cf.game.events.push({ t: 'over' }); });
+    await G(page, () => { const cf = window.__cf; cf.S.mode = 'play'; cf.game.revived = true; cf.game.revivesUsed = 2; cf.game.wave = 9; cf.game.over = true; cf.game.events.push({ t: 'over' }); });
     await page.waitForSelector('#goalBadge', { timeout: 4000 });
     const o = await sheetFit(page);
     assert(o.hOverflow <= 0 && o.inView && o.badgeIn && o.badgeH <= o.badgeLine, 'game-over sheet + badge fit ' + JSON.stringify(o));
@@ -1393,8 +1401,10 @@ function lbMock({ post = 201, get = 200 } = {}) {
     return r.fulfill({ status: get, contentType: 'application/json', body: JSON.stringify(LB_ROWS) });
   };
 }
-async function endRun(page, { revived = true, wave = 9 } = {}) {
-  await G(page, ({ revived, wave }) => { const cf = window.__cf; cf.closeIntro?.(); cf.S.mode = 'play'; cf.S.tut = 0; cf.game.revived = revived; cf.game.wave = wave; cf.game.over = true; cf.game.events.push({ t: 'over' }); }, { revived, wave });
+async function endRun(page, { revived = true, wave = 9, used } = {}) {
+  // v1.8: up to two continues; revived=true means the final game over (both used)
+  if (used === undefined) used = revived ? 2 : 0;
+  await G(page, ({ revived, wave, used }) => { const cf = window.__cf; cf.closeIntro?.(); cf.S.mode = 'play'; cf.S.tut = 0; cf.game.revived = revived; cf.game.revivesUsed = used; cf.game.wave = wave; cf.game.over = true; cf.game.events.push({ t: 'over' }); }, { revived, wave, used });
   await page.waitForSelector('#lbBox', { timeout: 4000 });
 }
 
@@ -1426,9 +1436,14 @@ await test('v1.4 ranking online (mocked): no form before revive, Skip sends noth
   assert(await page.locator('#lbNick').count() === 0, 'no form while a revive is available');
   assert(await page.locator('[data-a=lbforfeit]').count() === 1, 'post-now (ends the run) offered');
   // 2) revive, then the final game over: the form; Skip sends nothing and never comes back this run
+  await page.click('[data-a=revfree]');
+  await page.waitForFunction(() => window.__cf.S.mode === 'play' && window.__cf.game.revived, null, { timeout: 8000 });
+  // v1.8: after the free continue the 2nd game over is still revivable: no form yet
+  await endRun(page, { revived: true, used: 1, wave: 10 });
+  assert(await page.locator('#lbNick').count() === 0 && await page.locator('[data-a=lbforfeit]').count() === 1, 'no form while the 2nd continue is available');
   await G(page, () => { const cf = window.__cf; cf.save.shards = 999; cf.showGameOver(); });
   await page.click('[data-a=revgem]');
-  await page.waitForFunction(() => window.__cf.S.mode === 'play' && window.__cf.game.revived, null, { timeout: 8000 });
+  await page.waitForFunction(() => window.__cf.S.mode === 'play' && window.__cf.game.revivesUsed === 2, null, { timeout: 8000 });
   await endRun(page, { revived: true, wave: 11 });
   await page.waitForSelector('#lbNick');
   assert(await page.locator('[data-a=revad], [data-a=revgem], [data-a=revfree]').count() === 0, 'no revive at the final game over');
@@ -2165,7 +2180,7 @@ await test('v1.6 hidden towers: shard unlock, auto-deck up to 3, pick 3 of 5 (ke
     for (let i = 0; i < 200; i++) { g.gold = 1e6; g.rerollMarket('gold'); if (g.market.some(m => m && 'QUN'.includes(m.col))) mk++; }
     out.market = mk;
     g.grid.fill(null);
-    g.place(0, 'Q', 1); g.place(1, 'Q', 1); out.same = g.drop(0, 1) + ':' + g.grid[1].col + g.grid[1].tier;
+    g.stats.merges = 5; g.place(0, 'Q', 1); g.place(1, 'Q', 1); out.same = g.drop(0, 1) + ':' + g.grid[1].col + g.grid[1].tier;
     g.place(2, 'U', 2); g.place(3, 'R', 2); out.mixed = g.drop(2, 3);
     g.place(5, 'N', 1); g.place(6, 'N', 1); g.grid[5].waves = 4; g.drop(5, 6); out.novaWaves = g.grid[6].waves;
     cf.newRun({ daily: true }); out.daily = [...cf.game.hidden];
@@ -2190,7 +2205,7 @@ await test('v1.6 hidden tower gimmicks: Midas gold on kill, Hexer +dmg taken, Su
     const run = (sec) => { for (let i = 0; i < sec * 30; i++) g.step(1 / 30); };
     const clear = () => { g.grid.fill(null); g.enemies = []; g.pools = []; g.projs = []; g.recomputeConduits(); };
     // Midas: a marked foe that dies pays extra gold
-    clear(); g.place(idx, 'Z', 3); const m = foe('blot', best); run(1.2); m.hp = 1; g.gold = 0; run(0.6);
+    clear(); g.place(idx, 'Z', 3); const m = foe('blot', best); run(1.2); m.hp = 1; g.gold = 0; run(1.2); // > one 0.9 s Midas shot, whatever the random first cooldown was
     out.midas = { gold: g.gold, base: m.gold, extra: g.stats.midasGold };
     // Hexer: hexed foes take more damage
     clear(); g.place(idx, 'Q', 1); const h = foe('blot', best); run(2);
@@ -2407,6 +2422,319 @@ await test('v1.7 Early Call: +3..+5G badge on Next wave during breaks (more time
       await ctx.close();
     }
   }
+});
+
+// ---------------------------------------------------------------- v1.8
+const PHONE = { width: 390, height: 844 };
+/** the 5x5 tower grid on screen (world 1..6) */
+const gridRect = (page) => G(page, () => { const L = window.__cf.layoutInfo(); return { left: L.bx + L.cs, right: L.bx + 6 * L.cs, top: L.by + L.cs, bottom: L.by + 6 * L.cs, cs: L.cs }; });
+
+await test('v1.8 phone 390x844: the wave-3 crest hint sits in the strip above the board (no tile, no Wave 3 banner, no HUD under it)', async () => {
+  for (const locale of ['en-US', 'ko-KR']) {
+    const { page, errors, ctx } = await open({ viewport: PHONE, touch: true, locale });
+    await G(page, () => { const cf = window.__cf; cf.S.tut = 0; cf.save.tutorialDone = true; cf.save.hints.aff = false; cf.setWave(3); });
+    await page.waitForSelector('#toast .toast.hint', { timeout: 5000 });
+    await page.waitForTimeout(450);
+    const hint = await rectOf(page, '#toast .toast.hint'), grid = await gridRect(page), hud = await rectOf(page, '#hud');
+    const bannerY = await G(page, () => { const L = window.__cf.layoutInfo(); return L.by + 3.6 * L.cs; });
+    assert(hint.bottom <= grid.top - grid.cs * 0 && hint.top >= hud.bottom - 0.5, `${locale}: hint between the HUD and the grid ` + JSON.stringify({ hint, grid, hud }));
+    assert(hint.bottom < bannerY - grid.cs * 0.5, `${locale}: hint clear of the Wave 3 banner`);
+    assert(hint.right <= 390 + 0.5 && hint.left >= -0.5, `${locale}: hint on screen`);
+    const wave = await G(page, () => window.__cf.layoutInfo().banners.join('|'));
+    assert(/3/.test(wave), 'wave 3 banner queued ' + wave);
+    await page.screenshot({ path: `${SHOTS}/v18_wave3_hint_${locale.slice(0, 2)}.png` });
+    assert(errors.length === 0, errors.join(' | '));
+    await ctx.close();
+  }
+});
+
+await test('v1.8 drag guide: tutorial and idle early waves show an arrow + destination highlight to a ready merge; a drag clears it', async () => {
+  const { page, errors, ctx } = await open({ viewport: PHONE, touch: true });
+  await page.waitForTimeout(700);
+  const f = await G(page, () => window.__cf.vs.finger);
+  assert(f && f.a === 11 && f.b === 13, 'tutorial guide from 11 to 13 ' + JSON.stringify(f));
+  // the destination tile glows yellow: sample the frame ring of the target cell
+  const glow = await G(page, ({ b }) => {
+    const cf = window.__cf, cv = document.getElementById('cv'), L = cf.layoutInfo();
+    const g = cv.getContext('2d'); const [x, y] = cf.cellScreen(b);
+    let hits = 0;
+    for (const [dx, dy] of [[-0.5, 0], [0.5, 0], [0, -0.5], [0, 0.5]]) { const d = g.getImageData(Math.round((x + dx * L.cs) * L.dpr), Math.round((y + dy * L.cs) * L.dpr), 1, 1).data; if (d[0] > 180 && d[1] > 150 && d[2] < 140) hits++; }
+    return hits;
+  }, f);
+  assert(glow >= 2, 'destination highlight drawn (yellow frame) ' + glow);
+  await page.screenshot({ path: `${SHOTS}/v18_guide_tutorial.png` });
+  // after the tutorial: wave <= 4, no merge for 6 s -> guide; a drag hides it
+  await G(page, () => { const cf = window.__cf; cf.S.tut = 0; cf.save.tutorialDone = true; const g = cf.game; g.grid.fill(null); g.place(6, 'B', 1); g.place(18, 'B', 1); g.recomputeConduits(); cf.S.idleT = 0; });
+  await page.waitForTimeout(3000);
+  assert(!(await G(page, () => window.__cf.vs.guide)), 'no guide before 6 s idle');
+  await page.waitForFunction(() => !!window.__cf.vs.guide, null, { timeout: 6000 });
+  const gd = await G(page, () => window.__cf.vs.guide);
+  assert([gd.a, gd.b].sort().join() === '18,6', 'guide joins the two Blue towers ' + JSON.stringify(gd));
+  await page.screenshot({ path: `${SHOTS}/v18_guide_idle.png` });
+  await touchDrag(page, 6, 18);
+  const after = await G(page, () => ({ guide: window.__cf.vs.guide, idle: window.__cf.S.idleT, merged: window.__cf.game.grid[18] }));
+  assert(!after.guide && after.idle < 1 && after.merged && after.merged.col === 'B', 'merged and the guide is gone ' + JSON.stringify(after));
+  // no guide from wave 5 on
+  await G(page, () => { const cf = window.__cf; cf.game.wave = 6; cf.S.idleT = 99; cf.game.place(2, 'R', 1); cf.game.place(3, 'R', 1); });
+  await page.waitForTimeout(800);
+  assert(!(await G(page, () => window.__cf.vs.guide)), 'no guide after wave 4');
+  assert(errors.length === 0, errors.join(' | '));
+  await ctx.close();
+});
+
+await test('v1.8 merge roulette: merge 1 is a guaranteed ★+1 revealed by a 1.3 s inline roulette while combat runs, then hit stop + fanfare; merges 2-3 spin at 30%; jackpot ~15% of wins turns the tower hidden', async () => {
+  const { page, errors, ctx } = await open({ viewport: PHONE, touch: true });
+  await page.waitForTimeout(400);
+  await touchDrag(page, 11, 13);
+  await page.waitForTimeout(60); // the renderer picks the merge event up on its next frame
+  const r0 = await G(page, () => ({ u: window.__cf.game.grid[13], rl: window.__cf.R.roulettes.map(r => ({ spin: r.spin, idx: r.idx })), lucky: window.__cf.game.stats.luckyMerges, t: window.__cf.game.time }));
+  assert(r0.u.col === 'R' && r0.u.tier === 3, 'R1+R1 -> R3 (guaranteed ★+1) ' + JSON.stringify(r0.u));
+  assert(r0.rl.length === 1 && r0.rl[0].spin === 'star' && r0.rl[0].idx === 13 && r0.lucky === 1, 'one roulette spinning onto ★+1 ' + JSON.stringify(r0));
+  await page.waitForTimeout(600);
+  const mid = await G(page, () => ({ t: window.__cf.game.time, rl: window.__cf.R.roulettes.length, banners: window.__cf.layoutInfo().banners }));
+  assert(mid.t > r0.t + 0.3 && mid.rl === 1, 'combat keeps running under the roulette ' + JSON.stringify(mid));
+  assert(!mid.banners.some(b => /LUCKY/.test(b)), 'no LUCKY banner before the reel lands');
+  await page.screenshot({ path: `${SHOTS}/v18_roulette_spin.png` });
+  await page.waitForFunction(() => window.__cf.R.roulettes.length === 0, null, { timeout: 3000 });
+  const land = await G(page, () => ({ banners: window.__cf.layoutInfo().banners, rings: window.__cf.R.rings.length, hs: window.__cf.game.hitStop }));
+  assert(land.banners.some(b => /LUCKY ★\+1/.test(b)) && land.rings >= 2, 'LUCKY ★+1! banner + double shock wave ' + JSON.stringify(land));
+  await page.waitForTimeout(80);
+  await page.screenshot({ path: `${SHOTS}/v18_roulette_lucky.png` });
+  // the odds, in the real sim (seeded): merges 2-3 win at 30%, later merges keep the Lucky Merge chance (0 here)
+  const odds = await G(page, () => {
+    const Game = window.__cf.game.constructor;
+    const mul = a => () => { a |= 0; a = a + 0x6D2B79F5 | 0; let x = Math.imul(a ^ a >>> 15, 1 | a); x = x + Math.imul(x ^ x >>> 7, 61 | x) ^ x; return ((x ^ x >>> 14) >>> 0) / 4294967296; };
+    const o = { first: 0, early: 0, earlyN: 0, late: 0, wins: 0, hidden: 0, spins: 0 };
+    for (let s = 1; s <= 600; s++) {
+      const g = new Game({}, mul(s));
+      for (let k = 0; k < 4; k++) {
+        g.grid.fill(null); g.place(5, 'B', 1); g.place(6, 'B', 1); g.events.length = 0; g.drop(5, 6);
+        const u = g.grid[6], ev = g.events.find(e => e.t === 'merge');
+        const win = u.tier === 3 || u.col !== 'B';
+        if (ev.spin) o.spins++;
+        if (k === 0) o.first += u.tier === 3 ? 1 : 0;
+        else if (k < 3) { o.earlyN++; if (win) { o.early++; o.wins++; if (u.col !== 'B') o.hidden++; } }
+        else if (win) o.late++;
+      }
+    }
+    return o;
+  });
+  console.log('   roulette odds', JSON.stringify(odds));
+  assert(odds.first === 600, 'merge 1 always ★+1');
+  assert(odds.early / odds.earlyN > 0.25 && odds.early / odds.earlyN < 0.35, 'merges 2-3 win ~30%');
+  assert(odds.hidden / odds.wins > 0.1 && odds.hidden / odds.wins < 0.2, 'hidden jackpot ~15% of wins');
+  assert(odds.late === 0 && odds.spins === 1800, 'merge 4+ keeps the plain Lucky chance (0 without the upgrade), roulette only on merges 1-3');
+  // a forced jackpot: the merged tower becomes a hidden tower at the merged tier, 🌟 HIDDEN! banner when the reel lands
+  await G(page, () => { const g = window.__cf.game; g.grid.fill(null); g.place(17, 'Y', 2); g.place(18, 'Y', 2); g.recomputeConduits(); const o = g.rng; let k = 0; g.rng = () => [0.01, 0.01, 0.99][k++] ?? o(); g.drop(17, 18); g.rng = o; });
+  const jp = await G(page, () => window.__cf.game.grid[18]);
+  assert(['Z', 'Q', 'U', 'T', 'N'].includes(jp.col) && jp.tier === 3, 'jackpot: a hidden tower at ★3 ' + JSON.stringify(jp));
+  await page.waitForFunction(() => window.__cf.layoutInfo().banners.some(b => /HIDDEN!/.test(b)), null, { timeout: 3000 });
+  await page.waitForTimeout(150);
+  await page.screenshot({ path: `${SHOTS}/v18_roulette_jackpot.png` });
+  assert(errors.length === 0, errors.join(' | '));
+  await ctx.close();
+});
+
+await test('v1.8 first skill card after wave 3 without the Starter upgrade (3 cards, no ad, once); Starter owners keep their wave-2 pick', async () => {
+  const { page, errors, ctx } = await open({ query: '?nosdk=1&test=1&adfast=1' });
+  await G(page, () => { const cf = window.__cf; cf.S.tut = 0; cf.setWave(3); });
+  await clearWave(page);
+  await page.waitForSelector('.card', { timeout: 15000 });
+  const st = await G(page, () => ({ n: document.querySelectorAll('.card').length, h2: document.querySelector('.sheet h2').textContent, ads: window.__cf.sdk.calls.filter(c => /requestAd/.test(c)).length, wave: window.__cf.game.wave }));
+  assert(st.n === 3 && /First skill card/.test(st.h2) && st.ads === 0 && st.wave === 3, 'wave 3: 3 cards, no ad ' + JSON.stringify(st));
+  await page.locator('.card').first().click();
+  const once = await G(page, () => { const g = window.__cf.game; return { cards: Object.keys(g.cards).length, given: g.firstCardGiven }; });
+  assert(once.cards === 1 && once.given, 'card taken');
+  // a Starter owner gets the pick after wave 2 and nothing extra after wave 3
+  const starter = await G(page, () => {
+    const Game = window.__cf.game.constructor;
+    const g = new Game({ starter: 1 }, Math.random);
+    g.wave = 2; g.phase = 'clear'; g.waveCleared(); const w2 = g.pendingSkill; g.resumeAfterSkill();
+    g.wave = 3; g.waveCleared(); const w3 = g.pendingSkill;
+    const f = new Game({}, Math.random); f.wave = 2; f.waveCleared(); const f2 = f.pendingSkill; f.wave = 3; f.waveCleared(); const f3 = f.pendingSkill; f.resumeAfterSkill(); f.wave = 3; f.waveCleared();
+    return { w2, w3, f2, f3, again: f.pendingSkill };
+  });
+  assert(starter.w2 && !starter.w3 && !starter.f2 && starter.f3 && !starter.again, 'starter at wave 2 only; free pick at wave 3 once ' + JSON.stringify(starter));
+  assert(errors.length === 0, errors.join(' | '));
+  await ctx.close();
+});
+
+await test('v1.8 mini leaderboard (390x844, EN+KO): rank + Top 3 + the player ahead, RANK UP pulse when passing, tap = full ranking, 📖 recipes drawer; offline = local best; bigger tiles; nothing clipped or overlapping', async () => {
+  for (const locale of ['en-US', 'ko-KR']) {
+    const rows = Array.from({ length: 12 }, (_, i) => ({ nickname: (locale === 'ko-KR' ? '플레이어' : 'Player') + i, score: 30 - 2 * i, wave: 30 - 2 * i, created_at: '2026-12-1' + (i % 9) + 'T00:00:00Z', mode: 'map:ring' }));
+    const { page, errors, ctx, lbReqs } = await open({ viewport: PHONE, touch: true, locale, query: '?nosdk=1&test=1&lb=on', lbRoute: r => r.request().method() === 'GET' ? r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(rows) }) : r.fulfill({ status: 201, body: '' }) });
+    await G(page, () => { const cf = window.__cf; cf.S.tut = 0; cf.save.tutorialDone = true; });
+    await page.waitForFunction(() => window.__cf.miniLbState().online, null, { timeout: 5000 });
+    assert(lbReqs.filter(q => q.method === 'GET').length === 1 && lbReqs.every(q => q.method === 'GET'), 'one background SELECT at run start, no POST ' + lbReqs.length);
+    await G(page, () => { window.__cf.game.wave = 15; window.__cf.updateMiniLb(); });
+    const s1 = await G(page, () => window.__cf.miniLbState());
+    assert(s1.rank === 9 && s1.ahead.wave === 16, 'wave 15 -> estimated #9, ahead W16 ' + JSON.stringify(s1));
+    const txt = await G(page, () => document.getElementById('mlbMain').textContent);
+    assert(/#9/.test(txt) && /W30/.test(txt) && /(Player|플레이어)7\(W16\)|\(W16\)/.test(txt) && /-1 Wave/.test(txt), 'bar text ' + txt);
+    // passing the player ahead: gold pulse + RANK UP badge
+    await G(page, () => { window.__cf.game.wave = 17; window.__cf.updateMiniLb(); });
+    const ru = await G(page, () => ({ cls: document.getElementById('minilb').className, fx: document.querySelector('#minilb .rankfx')?.textContent, rank: window.__cf.S.mlbRank }));
+    assert(/rankup/.test(ru.cls) && /RANK UP! #9 → #8/.test(ru.fx) && ru.rank === 8, 'rank up fx ' + JSON.stringify(ru));
+    await page.waitForTimeout(250);
+    await page.screenshot({ path: `${SHOTS}/v18_minilb_rankup_${locale.slice(0, 2)}.png` });
+    // layout: bar between the board and the market, inside the screen, no clipped text; tiles bigger than v1.7 (48 px)
+    const L = await G(page, () => window.__cf.layoutInfo());
+    const bar = await rectOf(page, '#minilb'), mk = await rectOf(page, '#market'), grid = await gridRect(page), l1 = await rectOf(page, '#mlbMain .l1'), l2 = await rectOf(page, '#mlbMain .l2'), rb = await rectOf(page, '#btnRecipes'), main = await rectOf(page, '#mlbMain');
+    assert(L.cs >= 49, 'bigger tiles: cs ' + L.cs);
+    assert(bar.top >= L.by + L.cs * 7.35 - 1 && bar.bottom <= mk.top + 0.5 && bar.left >= 0 && bar.right <= 390, 'bar between board and market ' + JSON.stringify({ bar, mk, by: L.by, cs: L.cs }));
+    assert(l1.right <= main.right + 0.5 && l2.right <= main.right + 0.5 && l1.over <= 1 && l2.over <= 1, 'bar lines fit ' + JSON.stringify({ l1, l2, main }));
+    assert(!overlap(main, rb) && rb.over <= 1, 'recipes button beside the bar');
+    // 📖 opens the drawer above the bar; a tap closes it
+    await page.tap('#btnRecipes');
+    await page.waitForTimeout(300); // let the 0.18 s open animation finish
+    const dr = await rectOf(page, '#recipes');
+    assert(dr.vis && dr.bottom <= bar.top + 0.5 && dr.top >= grid.top - 0.5, 'drawer opens above the bar ' + JSON.stringify({ dr, bar, grid }));
+    await page.screenshot({ path: `${SHOTS}/v18_recipes_drawer_${locale.slice(0, 2)}.png` });
+    await page.tap('#recipes');
+    assert(!(await rectOf(page, '#recipes')).vis, 'drawer closed by a tap');
+    // tap the bar: the full ranking sheet, the game pauses
+    await page.tap('#mlbMain');
+    await page.waitForSelector('#lbList');
+    assert(await G(page, () => window.__cf.S.mode === 'pause'), 'game paused under the ranking sheet');
+    await page.click('[data-a=back]');
+    assert(await G(page, () => window.__cf.S.mode === 'play'), 'back resumes');
+    assert(errors.length === 0, errors.join(' | '));
+    await ctx.close();
+  }
+  // offline (?nosdk=1): no requests, the local best is the target
+  const { page, errors, ctx, lbReqs } = await open({ viewport: PHONE, touch: true });
+  await G(page, () => { const cf = window.__cf; cf.S.tut = 0; cf.S.prevBest = 12; cf.game.wave = 9; cf.updateMiniLb(); });
+  const off = await G(page, () => ({ st: window.__cf.miniLbState(), txt: document.getElementById('mlbMain').textContent }));
+  assert(!off.st.online && /W12/.test(off.txt) && /-3 Wave/.test(off.txt), 'offline: best W12, 3 waves to go ' + JSON.stringify(off));
+  await G(page, () => { window.__cf.game.wave = 13; window.__cf.updateMiniLb(); });
+  const nb = await G(page, () => ({ fx: document.querySelector('#minilb .rankfx')?.textContent, txt: document.getElementById('mlbMain').textContent }));
+  assert(/NEW BEST/.test(nb.fx) && /W13/.test(nb.txt), 'offline new best ' + JSON.stringify(nb));
+  assert(lbReqs.length === 0, 'offline: zero leaderboard requests');
+  assert(errors.length === 0, errors.join(' | '));
+  await ctx.close();
+});
+
+await test('v1.8 combat dopamine: merge combo x2 -> x3 (+15% attack speed 3 s), NEW! color spotlight once per color, boss last hit = 0.2 s hit stop + slow motion + BOSS SLAIN! + shard shower', async () => {
+  const { page, errors, ctx } = await open({ viewport: PHONE, touch: true });
+  const c = await G(page, () => {
+    const cf = window.__cf, g = cf.game; cf.S.tut = 0; g.stats.merges = 5;
+    g.grid.fill(null); g.place(0 + 6, 'R', 2); g.recomputeConduits();
+    const u = g.grid[6], iv0 = g.unitInterval(u, 6);
+    const evs = [];
+    const m = (a, b, ca, cb) => { g.place(a, ca, 1); g.place(b, cb, 1); g.events.length = 0; g.drop(a, b); evs.push(...g.events.map(e => e.t + (e.n ? e.n : '') + (e.t === 'newcol' ? e.col : ''))); };
+    m(10, 11, 'R', 'Y'); g.time += 2; m(12, 13, 'R', 'Y'); g.time += 2; m(15, 16, 'B', 'Y');
+    const iv1 = g.unitInterval(u, 6), buff = g.comboBuffT;
+    g.time += 6; m(17, 18, 'B', 'B');
+    return { evs, iv0, iv1, buff, n: g.comboN, max: g.stats.maxCombo };
+  });
+  assert(c.evs.includes('mcombo2') && c.evs.includes('mcombo3'), 'combo x2 then x3 ' + c.evs);
+  assert(c.evs.filter(e => e === 'newcolO').length === 1 && c.evs.includes('newcolG'), 'NEW! once per color (Orange once, then Green) ' + c.evs);
+  assert(c.buff > 2.9 && Math.abs(c.iv0 / c.iv1 - 1.15) < 0.01, 'attack speed +15% during the combo ' + JSON.stringify(c));
+  assert(c.n === 1 && c.max === 3, 'a merge after 6 s starts a new chain');
+  // the popups on the live screen
+  await G(page, () => { const g = window.__cf.game; g.place(20 - 10, 'R', 1); g.place(11, 'R', 1); g.drop(10, 11); g.place(12, 'R', 1); g.place(13, 'R', 1); g.drop(12, 13); });
+  await page.waitForTimeout(100);
+  const pop = await G(page, () => window.__cf.R.txts.filter(x => x.s.startsWith('🔥')).map(x => x.s));
+  assert(pop.length === 1 && /MERGE x\d → x\d!|MERGE x\d!/.test(pop[0]), 'one combo popup at a time ' + pop);
+  // boss last hit
+  const b = await G(page, () => { const g = window.__cf.game; g.hitStop = 0; const e = g.spawn('king', null, 0, 3); g.kill(e); return { hs: g.hitStop, slow: g.slowMoT }; });
+  assert(Math.abs(b.hs - 0.2) < 0.01 && b.slow > 0.5, 'hit stop 0.2 s + slow motion ' + JSON.stringify(b));
+  await page.waitForTimeout(120);
+  const fx = await G(page, () => ({ banners: window.__cf.layoutInfo().banners, rain: window.__cf.R.parts.filter(p => p.col === '#7fe9ff').length }));
+  assert(fx.banners.some(x => /BOSS SLAIN/.test(x)) && fx.rain >= 10, 'BOSS SLAIN! + shard shower ' + JSON.stringify(fx));
+  await page.screenshot({ path: `${SHOTS}/v18_boss_slain.png` });
+  // slow motion: the sim runs at 35% for a moment, then back to normal
+  const sm = await G(page, () => { const g = window.__cf.game; g.hitStop = 0; g.slowMoT = 0.6; const t0 = g.time; g.update(0.1); const d1 = g.time - t0; g.slowMoT = 0; const t1 = g.time; g.update(0.1); return [d1, g.time - t1]; });
+  assert(Math.abs(sm[0] / sm[1] - 0.35) < 0.02, 'slow motion 35% ' + sm);
+  assert(errors.length === 0, errors.join(' | '));
+  await ctx.close();
+});
+
+await test('v1.8 retention: first mission pays 20 shards (= Attack +8%), Upgrades shines until the first upgrade; game over says the shards just earned + the gap to the player ahead (online) / the best (offline)', async () => {
+  const { page, errors, ctx } = await open({ query: '?nosdk=1&test=1&lb=on', lbRoute: lbMock() });
+  const m = await G(page, () => window.__cf.activeMissions()[0]);
+  assert(m.id === 'm_fuse1' && m.reward === 20, 'first mission reward 20 ' + JSON.stringify(m));
+  await G(page, () => { const cf = window.__cf; cf.S.tut = 0; cf.save.shards = 0; cf.save.upg = {}; cf.game.stats.fusions = 1; cf.checkMissions(); });
+  await page.waitForTimeout(300);
+  const g1 = await G(page, () => ({ shards: window.__cf.save.shards, ready: window.__cf.growReady(), shine: document.getElementById('btnGrow').classList.contains('shine') }));
+  assert(g1.shards >= 20 && g1.ready && g1.shine, 'Attack +8% affordable right away, the button shines ' + JSON.stringify(g1));
+  await page.waitForFunction(() => window.__cf.miniLbState().online, null, { timeout: 5000 });
+  await endRun(page, { revived: true, wave: 14 });
+  const ov = await G(page, () => ({ t: document.querySelector('.overnudge')?.textContent || '', shine: !!document.querySelector('[data-a=upg].shine') }));
+  assert(/\+\d+/.test(ov.t) && /P11 \(W19\)/.test(ov.t) && /5 Wave/.test(ov.t) && ov.shine, 'nudge: shards + the player ahead (P11 W19, 5 waves) ' + JSON.stringify(ov));
+  await page.screenshot({ path: `${SHOTS}/v18_over_nudge.png` });
+  // buying the first upgrade stops the shine
+  await G(page, () => { const cf = window.__cf; cf.save.upg.atk = 1; cf.newRun({ map: 'ring' }); cf.S.tut = 0; });
+  await page.waitForTimeout(300);
+  assert(!(await G(page, () => document.getElementById('btnGrow').classList.contains('shine'))), 'no shine after the first upgrade');
+  assert(errors.length === 0, errors.join(' | '));
+  await ctx.close();
+  // offline: the gap to the local best
+  const o = await open({});
+  await G(o.page, () => { const cf = window.__cf; cf.S.prevBest = 12; });
+  await endRun(o.page, { revived: true, wave: 8 });
+  const t2 = await G(o.page, () => document.querySelector('.overnudge')?.textContent || '');
+  assert(/W12/.test(t2) && /4 Wave/.test(t2), 'offline nudge vs best ' + t2);
+  assert(o.errors.length === 0, o.errors.join(' | '));
+  await o.ctx.close();
+});
+
+await test('v1.8 continue: the 1st is free (no ad), full core + push back + 4 s +60% attack speed; the 2nd is an ad or 10+wave shards (max 45); the ranking form only at the final game over', async () => {
+  const { page, errors, ctx } = await open({ viewport: PHONE, touch: true, query: '?nosdk=1&test=1&adfast=1' });
+  await G(page, () => { const cf = window.__cf; cf.S.tut = 0; cf.game.wave = 20; cf.save.shards = 100; for (let i = 0; i < 4; i++) cf.game.spawn('blot', null, 0, 5); cf.game.coreHp = 0; cf.game.over = true; cf.game.events.push({ t: 'over' }); });
+  await page.waitForSelector('[data-a=revfree]', { timeout: 5000 });
+  const s1 = await G(page, () => ({ ad: document.querySelectorAll('[data-a=revad]').length, gem: document.querySelectorAll('[data-a=revgem]').length, form: !!document.getElementById('lbNick'), btn: document.querySelector('[data-a=revfree]').getBoundingClientRect().height }));
+  assert(s1.ad === 0 && s1.gem === 0 && !s1.form && s1.btn > 40, 'one big free continue, no ad, no form ' + JSON.stringify(s1));
+  await page.screenshot({ path: `${SHOTS}/v18_continue_free.png` });
+  const ads0 = await G(page, () => window.__cf.sdk.calls.filter(c => /requestAd/.test(c)).length);
+  await page.tap('[data-a=revfree]');
+  await page.waitForFunction(() => window.__cf.S.mode === 'play');
+  const r1 = await G(page, () => { const g = window.__cf.game; g.place(12, 'R', 1); const u = g.grid[12]; const fast = g.unitInterval(u, 12); const ct = g.counterT; g.counterT = 0; const slow = g.unitInterval(u, 12); g.counterT = ct; return { hp: g.coreHp, max: g.coreMax, used: g.revivesUsed, ct, k: slow / fast, behind: g.enemies.filter(e => e.alive).every(e => e.s <= 0), ads: window.__cf.sdk.calls.filter(c => /requestAd/.test(c)).length, banners: window.__cf.layoutInfo().banners }; });
+  assert(r1.hp === r1.max && r1.used === 1 && r1.behind, 'full core, foes pushed back ' + JSON.stringify(r1));
+  assert(r1.ct > 3.8 && Math.abs(r1.k - 1.6) < 0.01 && r1.banners.some(b => /COUNTER|반격/.test(b)), '4 s counterattack +60% ' + JSON.stringify(r1));
+  assert(r1.ads === ads0, 'the free continue requests no ad');
+  // 2nd game over: ad or 10 + wave shards (wave 20 -> 30); 45 at most
+  await G(page, () => { const g = window.__cf.game; g.coreHp = 0; g.over = true; g.events.push({ t: 'over' }); });
+  await page.waitForSelector('[data-a=revgem]', { timeout: 5000 });
+  const s2 = await G(page, () => ({ ad: document.querySelectorAll('[data-a=revad]').length, free: document.querySelectorAll('[data-a=revfree]').length, gem: document.querySelector('[data-a=revgem]').textContent, cost: window.__cf.reviveCost(), form: !!document.getElementById('lbNick') }));
+  assert(s2.ad === 1 && s2.free === 0 && /30/.test(s2.gem) && s2.cost === 30 && !s2.form, '2nd: ad + 30 shards ' + JSON.stringify(s2));
+  const cap = await G(page, () => { const g = window.__cf.game, w = g.wave; g.wave = 60; const c = window.__cf.reviveCost(); g.wave = w; return c; });
+  assert(cap === 45, 'shard price capped at 45');
+  await page.screenshot({ path: `${SHOTS}/v18_continue_second.png` });
+  const sh0 = await G(page, () => window.__cf.save.shards);
+  await page.tap('[data-a=revgem]');
+  await page.waitForFunction(() => window.__cf.S.mode === 'play' && window.__cf.game.revivesUsed === 2);
+  assert(await G(page, (sh0) => window.__cf.save.shards === sh0 - 30, sh0), '30 shards spent');
+  // 3rd game over: no continue left -> the ranking line / form (offline: local best line)
+  await G(page, () => { const g = window.__cf.game; g.coreHp = 0; g.over = true; g.events.push({ t: 'over' }); });
+  await page.waitForSelector('#lbBox', { timeout: 5000 });
+  await page.waitForTimeout(800);
+  assert(await page.locator('[data-a=revad], [data-a=revgem], [data-a=revfree]').count() === 0, 'no continue after two');
+  assert(!(await G(page, () => window.__cf.game.revive())), 'the sim refuses a 3rd revive');
+  assert(errors.length === 0, errors.join(' | '));
+  await ctx.close();
+});
+
+await test('v1.8 hidden towers: base damage beats regular towers of the same tier; halo (auras, rune ring, twinkles) drawn at tiers 1-5 with the frame loop smooth', async () => {
+  const { page, errors, ctx } = await open({ viewport: PHONE, touch: true });
+  const d = await G(page, () => { const g = window.__cf.game; const T = (c) => g.unitDmg({ col: c, tier: 1 }); return { Z: T('Z'), Q: T('Q'), U: T('U'), T: T('T'), N: T('N'), R: T('R'), O: T('O') }; });
+  assert(d.Z >= 26 && d.Q >= 22 && d.U >= 46 && d.T >= 24 && d.N >= 28 && Math.min(d.Z, d.Q, d.T, d.N) > d.R && d.Q > 11, 'hidden base damage ' + JSON.stringify(d));
+  await G(page, () => { const cf = window.__cf, g = cf.game; cf.S.tut = 0; g.grid.fill(null); ['Z', 'Q', 'U', 'T', 'N'].forEach((c, i) => g.place(6 + i % 3 + Math.floor(i / 3) * 5, c, i + 1)); g.place(18, 'R', 3); g.recomputeConduits(); });
+  // the halo brightens the tiles around a hidden tower more than around a regular one
+  await page.waitForTimeout(400);
+  const lum = await G(page, () => {
+    const cf = window.__cf, L = cf.layoutInfo(), g = document.getElementById('cv').getContext('2d');
+    const ring = (idx) => { const [x, y] = cf.cellScreen(idx); let s = 0, n = 0; for (let a = 0; a < 16; a++) { const ang = a / 16 * Math.PI * 2; const d = g.getImageData(Math.round((x + Math.cos(ang) * L.cs * 0.62) * L.dpr), Math.round((y + Math.sin(ang) * L.cs * 0.62) * L.dpr), 1, 1).data; s += d[0] + d[1] + d[2]; n++; } return s / n; };
+    return { hid: ring(8), reg: ring(18) };
+  });
+  assert(lum.hid > lum.reg, 'halo glow around the ★3 hidden tower ' + JSON.stringify(lum));
+  const t0 = await G(page, () => window.__cf.R.t);
+  await page.waitForTimeout(1000);
+  const t1 = await G(page, () => window.__cf.R.t);
+  assert(t1 - t0 > 0.5, 'frames keep coming');
+  await page.screenshot({ path: `${SHOTS}/v18_hidden_halo.png` });
+  assert(errors.length === 0, errors.join(' | '));
+  await ctx.close();
 });
 
 await test('soak: 75s at 2x with bot merges, no errors, stable frame loop', async () => {

@@ -3,7 +3,7 @@ import {
   Col, PRIMARY, SECONDARY, TOWER, TIER_DMG, TIER_RATE, TIER_RANGE, ENEMY, EnemyKind, CARDS,
   mergeResult, MergeResult, isPrimary, isSecondary, MAX_TIER, Aff, AFFS, COMPLEMENT, WEAK_MUL, RESIST_MUL,
   MapDef, MAPS, BOSS_CYCLE, DailyMod, SUPPORTS, isSupport, isAttacker, ELEM, Elem, SUPPORT, UNLOCK_COSTS, UNLOCK_BONUS,
-  BP_STEP, BP_MAX, isHidden, HIDDEN_SUMMON, HIDDEN_MARKET,
+  BP_STEP, BP_MAX, isHidden, HIDDEN_SUMMON, HIDDEN_MARKET, HIDDEN_COLS,
 } from './data';
 
 /** v1.6: a regular wave ends after 60 s (a boss wave after 78 s) — the next one starts on top of it */
@@ -13,6 +13,18 @@ export const EARLY_GOLD_WAVES = 2;
 export const EARLY_CALL_MIN = 3;
 export const EARLY_CALL_MAX = 5;
 export const WAVE_LIMIT = 60, BOSS_WAVE_LIMIT = 78;
+/** v1.8 merge roulette: the first merges of a run spin an inline roulette over the tile (merge 1 always wins ★+1) */
+export const ROULETTE_MERGES = 3;
+/** v1.8 roulette win chance on merges 2..ROULETTE_MERGES (or the Lucky Merge chance, if higher) */
+export const EARLY_LUCKY = 0.3;
+/** v1.8 share of roulette wins (not the first merge) that turn the merged tower into a random hidden tower instead of ★+1 */
+export const HIDDEN_JACKPOT = 0.15;
+/** v1.8 merge combo: merges less than 5 s apart chain up; every chained merge gives 3 s of +15% attack speed */
+export const COMBO_WINDOW = 5, COMBO_BUFF_T = 3, COMBO_BUFF = 0.15;
+/** v1.8 continue: up to 2 revives a run, each followed by 4 s of +60% attack speed (counterattack) */
+export const MAX_REVIVES = 2, COUNTER_T = 4, COUNTER_HASTE = 0.6;
+/** v1.8 boss last hit: 0.2 s hit stop, then 0.6 s (real time) at 35% speed */
+export const BOSS_HITSTOP = 0.2, BOSS_SLOWMO_T = 0.6, BOSS_SLOWMO = 0.35;
 /** v1.6: alive-enemy cap; spawns wait while the board is this full (keeps 60 fps when waves stack) */
 export const MAX_ALIVE = 90;
 /** v1.6 Purple: total distance one foe can be pulled back over its life (bosses far less) */
@@ -81,7 +93,10 @@ export interface RelayFx { el: Elem; p: number }
 export interface Conduit { a: number; b: number; col: Col }
 export interface Pool { x: number; y: number; r: number; t: number; t0: number; dps: number; col: 'G' | 'P'; shred: number; pull: number }
 export type Ev =
-  | { t: 'merge'; idx: number; col: Col; tier: number; kind: string }
+  | { t: 'merge'; idx: number; col: Col; tier: number; kind: string; /** v1.8 inline roulette over the tile, with its outcome */ spin?: Spin }
+  | { t: 'jackpot'; idx: number; col: Col; tier: number }
+  | { t: 'mcombo'; idx: number; n: number }
+  | { t: 'newcol'; idx: number; col: Col }
   | { t: 'move'; idx: number }
   | { t: 'summon'; idx: number; col: Col }
   | { t: 'invalid'; idx: number }
@@ -114,6 +129,7 @@ export type Ev =
   | { t: 'buy'; idx: number; col: Col };
 
 export interface Meta { [k: string]: number }
+export type Spin = 'star' | 'hidden' | 'none';
 export type Rng = () => number;
 
 export class Game {
@@ -150,12 +166,24 @@ export class Game {
   jokersBought = 0;
   over = false;
   revived = false;
+  /** v1.8: revives used this run (max MAX_REVIVES) and the counterattack haste left after the last one */
+  revivesUsed = 0;
+  counterT = 0;
+  /** v1.8 merge combo (game time of the last merge, chain length, haste left) and the boss-kill slow motion (real s) */
+  lastMergeT = -99;
+  comboN = 0;
+  comboBuffT = 0;
+  slowMoT = 0;
+  /** v1.8: colors made this run (the first secondary / prism of each color gets a spotlight) */
+  seenCols = new Set<Col>();
+  /** v1.8: the one free skill pick after wave 3 for players without the Starter upgrade */
+  firstCardGiven = false;
   pendingSkill = false;
   bossAlive = false;
   stats = {
     kills: 0, merges: 0, fusions: 0, prisms: 0, bosses: 0, summons: 0, maxTier: 1, leaks: 0, midasGold: 0, earlyCalls: 0, earlyGold: 0,
     weakKills: 0, whites: 0, blacks: 0, shields: 0, epics: 0, noLeakWave: 0,
-    luckyMerges: 0, mintGold: 0, unlocks: 0,
+    luckyMerges: 0, mintGold: 0, unlocks: 0, hiddenJackpots: 0, maxCombo: 0, revives: 0,
   };
   private nid = 1;
   hasteAura: number[] = new Array(COLS * ROWS).fill(0);
@@ -302,7 +330,8 @@ export class Game {
   unitInterval(u: Unit, idx: number) {
     let iv = TOWER[u.col].interval * Math.pow(TIER_RATE, u.tier - 1);
     if (u.col === 'W') iv *= Math.pow(0.88, this.lvl('prismlight'));
-    return iv / (1 + 0.12 * this.lvl('haste') + this.hasteAura[idx]);
+    const buff = (this.comboBuffT > 0 ? COMBO_BUFF : 0) + (this.counterT > 0 ? COUNTER_HASTE : 0);
+    return iv / (1 + 0.12 * this.lvl('haste') + this.hasteAura[idx] + buff);
   }
   isBossWave(n = this.wave) { return n > 0 && n % 5 === 0; }
   /** v1.2: the right-hand panel previews which boss is coming and when. */
@@ -387,13 +416,30 @@ export class Game {
     const r = mergeResult(a.col, a.tier, b.col, b.tier);
     if (r) {
       this.grid[from] = null;
-      // v1.3 Lucky Merge: a chance to jump one extra tier (seeded rng: daily runs stay fair)
-      let tier = r.tier, lucky = false;
-      const lc = this.luckyChance();
-      if (lc > 0 && r.kind !== 'prism' && tier < MAX_TIER && this.rng() < lc) { tier++; lucky = true; }
-      const u = this.place(to, r.col, tier);
+      // v1.3 Lucky Merge / v1.8 merge roulette: the first merges of a run spin a roulette over the tile.
+      // Merge 1 always lands on ★+1, merges 2-3 win at EARLY_LUCKY (or the Lucky Merge chance if higher),
+      // later merges keep the plain Lucky Merge chance. A win other than the first can hit the hidden jackpot:
+      // the merged tower turns into a random hidden tower (any of the five, owned or not) at the same tier.
+      let tier = r.tier, col = r.col, lucky = false, spin: Spin | undefined;
+      const n = this.stats.merges;
+      if (r.kind !== 'prism' && tier < MAX_TIER) {
+        const lc = this.luckyChance();
+        let win = false;
+        if (n === 0) win = true;
+        else {
+          const p = n < ROULETTE_MERGES ? Math.max(lc, EARLY_LUCKY) : lc;
+          win = p > 0 && this.rng() < p;
+        }
+        if (win && n > 0 && !isSupport(col) && this.rng() < HIDDEN_JACKPOT) {
+          col = isHidden(col) ? col : HIDDEN_COLS[Math.floor(this.rng() * HIDDEN_COLS.length)];
+          spin = 'hidden';
+          if (isHidden(r.col)) { tier++; spin = 'star'; lucky = true; } // a hidden tower already: plain ★+1
+        } else if (win) { tier++; lucky = true; spin = 'star'; }
+        if (!spin && n < ROULETTE_MERGES) spin = 'none';
+      }
+      const u = this.place(to, col, tier);
       u.flash = 1;
-      if (r.col === 'N') u.waves = Math.max(a.waves || 0, b.waves || 0);
+      if (col === 'N') u.waves = r.col === 'N' ? Math.max(a.waves || 0, b.waves || 0) : 0;
       this.stats.merges++;
       if (r.kind === 'fusion') {
         this.stats.fusions++;
@@ -403,8 +449,19 @@ export class Game {
       if (r.kind === 'prism') this.stats.prisms++;
       if (r.col === 'W' && a.col !== 'W') this.stats.whites++;
       if (r.col === 'K' && a.col !== 'K') this.stats.blacks++;
-      this.events.push({ t: 'merge', idx: to, col: r.col, tier, kind: r.kind });
+      this.events.push({ t: 'merge', idx: to, col, tier, kind: r.kind, spin });
       if (lucky) { this.stats.luckyMerges++; this.events.push({ t: 'lucky', idx: to, tier }); }
+      if (spin === 'hidden') { this.stats.hiddenJackpots++; this.events.push({ t: 'jackpot', idx: to, col, tier }); }
+      // v1.8 first secondary / prism of each color this run: spotlight
+      if ((r.kind === 'fusion' || r.kind === 'prism') && !this.seenCols.has(r.col)) { this.seenCols.add(r.col); this.events.push({ t: 'newcol', idx: to, col: r.col }); }
+      // v1.8 merge combo: chained merges (< 5 s apart) -> x2, x3 ... and a short attack-speed buff
+      this.comboN = this.time - this.lastMergeT <= COMBO_WINDOW ? this.comboN + 1 : 1;
+      this.lastMergeT = this.time;
+      if (this.comboN >= 2) {
+        this.comboBuffT = COMBO_BUFF_T;
+        this.stats.maxCombo = Math.max(this.stats.maxCombo, this.comboN);
+        this.events.push({ t: 'mcombo', idx: to, n: this.comboN });
+      }
       this.hitStop = Math.max(this.hitStop, r.kind === 'prism' || lucky ? 0.12 : 0.05);
       return 'merge';
     }
@@ -571,6 +628,10 @@ export class Game {
     // the real pressure starts around waves 8-12
     if (n > 7) h *= Math.pow(1.03, n - 7);
     if (n > 25) h *= Math.pow(1.05, n - 25);
+    // v1.8 12-minute pacing: waves 19-32 grow 8% a wave slower (a longer mid game with room for a comeback after
+    // a revive), then a steep wall from wave 33 keeps good players dying in waves 20-40 (npm run balance)
+    h *= Math.pow(0.92, Math.max(0, Math.min(n, 32) - 18));
+    if (n > 32) h *= Math.pow(1.2, n - 32);
     return h * this.map.hp * (this.mod('frenzy') ? 0.8 : 1);
   }
   pickPath(): number {
@@ -796,7 +857,9 @@ export class Game {
       this.stats.bosses++;
       this.bossAlive = this.enemies.some(o => o.alive && o.boss);
       this.events.push({ t: 'bosskill', x: e.x, y: e.y });
-      this.hitStop = Math.max(this.hitStop, 0.25);
+      // v1.8 boss last hit: hit stop, then slow motion
+      this.hitStop = Math.max(this.hitStop, BOSS_HITSTOP);
+      this.slowMoT = BOSS_SLOWMO_T;
     }
     if (e.kind === 'splitter') {
       for (const k of [-0.18, 0.18]) {
@@ -1034,6 +1097,8 @@ export class Game {
     if (this.hitStop > 0) { this.hitStop -= dtReal; return; }
     this.realTime += dtReal;
     let dt = Math.min(dtReal, 0.1) * this.speed;
+    // v1.8 boss last hit: a short slow motion after the hit stop
+    if (this.slowMoT > 0) { this.slowMoT = Math.max(0, this.slowMoT - dtReal); dt *= BOSS_SLOWMO; }
     while (dt > 1e-6) {
       const h = Math.min(dt, 1 / 30);
       this.step(h);
@@ -1068,6 +1133,8 @@ export class Game {
     this.time += dt;
     this.stepN++;
     if (this.coreInvulnT > 0) this.coreInvulnT = Math.max(0, this.coreInvulnT - dt);
+    if (this.comboBuffT > 0) this.comboBuffT = Math.max(0, this.comboBuffT - dt);
+    if (this.counterT > 0) this.counterT = Math.max(0, this.counterT - dt);
     // wave flow
     if (this.phase === 'break') {
       if (!this.prepPaused) this.phaseT -= dt;
@@ -1228,6 +1295,8 @@ export class Game {
     this.rollMarket();
     if (this.isBossWave(n) || this.owedSkill) { this.pendingSkill = true; this.owedSkill = false; }
     else if (n === 2 && this.meta.starter) { this.pendingSkill = true; this.pendingStarter = true; }
+    // v1.8: without the Starter upgrade the first skill pick (3 cards, no ad) opens after wave 3, once a run
+    else if (n === 3 && !this.meta.starter && !this.firstCardGiven) { this.firstCardGiven = true; this.pendingSkill = true; this.pendingStarter = true; }
   }
 
   // ---------------- skill cards ----------------
@@ -1264,11 +1333,18 @@ export class Game {
   resumeAfterSkill() { this.pendingSkill = false; this.pendingStarter = false; }
 
   // ---------------- rewarded: revive ----------------
+  /** v1.8: a revive is still available this run */
+  canRevive() { return this.revivesUsed < MAX_REVIVES; }
   revive() {
-    if (this.revived) return false;
+    if (!this.canRevive()) return false;
+    this.revivesUsed++;
+    this.stats.revives++;
     this.revived = true;
     this.over = false;
-    this.coreHp = Math.max(1, Math.ceil(this.coreMax * 0.5));
+    // v1.8 counterattack: 4 s of +60% attack speed on top of the push-back and the stun
+    this.counterT = COUNTER_T;
+    // v1.8: a revive restores the whole core (was 50%), pushes every foe back to the portal and stuns it
+    this.coreHp = this.coreMax;
     let k = 0;
     for (const e of this.enemies) if (e.alive) { e.s = -0.3 - 0.35 * k++; e.stunT = 0.8; }
     this.events.push({ t: 'revive' });

@@ -4,9 +4,9 @@ import { AUDIO } from './audio';
 import { loadAssets, unitIconURL, IMG, UNIT_W, UNIT_H } from './assets';
 import { save, loadSave, writeSave } from './save';
 import { t, tf, setLang, getLang, Lang } from './i18n';
-import { Leaderboard, browserLbHost, modeFor, LbMode, LB_MODES, cleanNickname, loadNick, storeNick, NICK_MAX, LbRow } from './leaderboard';
+import { Leaderboard, browserLbHost, modeFor, LbMode, LB_MODES, cleanNickname, loadNick, storeNick, NICK_MAX, LbRow, LB_TOP } from './leaderboard';
 import { Game, Ev, WORLD_W, WORLD_H, RunOpts, COLS, ROWS, cellCenter, buildPath } from './sim';
-import { Renderer, ViewState, supportIconURL, hiddenIconURL } from './render';
+import { Renderer, ViewState, supportIconURL, hiddenIconURL, Roulette } from './render';
 import {
   Col, SPRITE, CARDS, UPGRADES, upgCost, HEX, MAPS, mapById, MapDef, MISSIONS, MissionDef, STAR_WAVES,
   DAILY_MODS, DailyMod, AFFS, Aff, COMPLEMENT, EnemyKind, TAG_COLOR, ENEMY,
@@ -58,6 +58,14 @@ const S = {
   /** the player chose "post to ranking" at a game over that still offered a revive: the run ends here */
   reviveForfeit: false,
   lbMine: null as { nickname: string; wave: number; mode: string } | null,
+  // v1.8 mini leaderboard (last estimated rank, the local best already beaten this run, last fetch), recipes drawer,
+  // idle time since the last merge / drag (early-wave drag guide)
+  mlbRank: 0,
+  mlbBestHit: false,
+  lbFetchAt: -1e9,
+  rcpOpen: false,
+  idleT: 0,
+  guideT: 0,
 };
 let LB: Leaderboard;
 const DAILY_REWARD = 40;
@@ -136,11 +144,13 @@ function newRun(first = false, run: { map?: string; daily?: boolean } = { map: S
   S.runMissions = []; S.dailyRewardThisRun = false; S.runRecorded = false; unlockedBefore = [];
   S.supplyReadyWave = 0; S.mktAdWave = -1; S.runBp = {}; S.prepHinted = false;
   S.lb = 'none'; S.reviveForfeit = false;
+  S.mlbRank = 0; S.mlbBestHit = false; S.idleT = 0; S.guideT = 0; vs.guide = null;
+  setRecipes(false);
   game.autoWave = save.settings.autoWave !== false;
   S.prevBest = run.daily ? (save.daily.date === dateKey() ? save.daily.best : 0) : (save.maps[game.map.id]?.best || 0);
   vs.selected = -1; vs.drag = null; vs.hover = -1;
-  R.parts = []; R.anims = []; R.lines = []; R.txts = []; R.decals = [];
-  R.labels = { weak: t('lbl_weak'), resist: t('lbl_resist'), shift: t('lbl_shift'), shield: t('lbl_shield'), summon: t('lbl_summon'), lucky: t('lucky') };
+  R.parts = []; R.anims = []; R.lines = []; R.txts = []; R.decals = []; R.roulettes = []; R.rings = []; R.pillars = [];
+  R.labels = { weak: t('lbl_weak'), resist: t('lbl_resist'), shift: t('lbl_shift'), shield: t('lbl_shield'), summon: t('lbl_summon'), lucky: t('lucky'), slain: t('bossSlain') };
   S.tut = save.tutorialDone ? 0 : 1;
   S.coachLoop = !save.tutorialDone; // v1.7 first-minute gold-loop cue (first run only)
   // tutorial: the first two summons are Yellow then Red, so the first color fusion is seconds away
@@ -156,6 +166,7 @@ function newRun(first = false, run: { map?: string; daily?: boolean } = { map: S
   applySpeed();
   updateHUD(true);
   refreshGameplay();
+  mlbFetch(true);
   if (!first) AUDIO.play('wave');
 }
 
@@ -204,40 +215,54 @@ function layout() {
     kh.classList.toggle('hidden', !hintOn);
     document.body.classList.toggle('kb', hintOn);
     if (hintOn) Object.assign(kh.style, { left: (leftW + pad * 2) + 'px', width: availW + 'px', top: (H - pad - hintH) + 'px', height: hintH + 'px', fontSize: Math.max(11, Math.min(14, hintH * 0.62)) + 'px' });
-    Object.assign(rec.style, { left: pad + 'px', top: hudH + pad + 'px', width: leftW + 'px', height: (H - hudH - pad * 2) + 'px' });
-    rec.style.setProperty('--ri', Math.floor(Math.min((H - hudH - pad * 2) / 12.2, (leftW - pad) / 5.6)) + 'px');
+    // v1.8: the mini leaderboard sits at the bottom of the left column, the recipes fill the rest
+    const mlb = $('minilb');
+    const lbH = Math.round(Math.max(50, u * 4.3)); // 3 lines in the narrow column: rank, Top 3, the player ahead
+    const colH = H - hudH - pad * 2;
+    Object.assign(rec.style, { left: pad + 'px', top: hudH + pad + 'px', width: leftW + 'px', height: (colH - lbH - pad) + 'px', bottom: '' });
+    rec.style.setProperty('--ri', Math.floor(Math.min((colH - lbH - pad) / 12.2, (leftW - pad) / 5.6)) + 'px');
+    Object.assign(mlb.style, { left: pad + 'px', top: (H - pad - lbH) + 'px', width: leftW + 'px', height: lbH + 'px' });
+    rec.classList.remove('drawer', 'open');
     Object.assign(ctl.style, { left: (W - rightW - pad) + 'px', top: hudH + pad + 'px', width: rightW + 'px', height: (H - hudH - pad * 2) + 'px' });
     // v1.3: the market sits in the right-hand column above Summon; AUTO-WAVE tops the intel panel
     if (mkt.parentElement !== ctl) ctl.insertBefore(mkt, $('btnSummon'));
     mkt.removeAttribute('style');
     if (auto.parentElement !== ctl) ctl.insertBefore(auto, ctl.firstChild);
+    $('toast').style.top = '';
   } else {
     $('keyhints').classList.add('hidden'); document.body.classList.remove('kb');
     const ctlH = Math.round(Math.min(H * 0.15, u * 7));
-    let recH = Math.round(Math.min(H * 0.16, u * 8));
+    // v1.8: the fixed recipes box (~22% of the height) became a slim always-on mini leaderboard bar (~5%) with a
+    // 📖 Recipes toggle; the freed height goes to the board and to a toast strip above it
+    const lbH = Math.round(Math.max(36, u * 3.0));
     const breakH = Math.round(u * 3.2);
-    // v1.3: 3-slot market row between the recipes and the break bar / controls
+    // v1.3: 3-slot market row between the bar and the break bar / controls
     const mktH = Math.round(Math.min(H * 0.09, u * 3.8));
     const availW = W - pad * 2;
     // the portal and the core glow reach ~0.4 world units past the board edge: keep them on screen
-    const csW = availW / (WORLD_W + 0.8);
-    // tall phones (board limited by width): give part of the leftover height to bigger recipe icons
-    const slack0 = H - hudH - ctlH - recH - breakH - mktH - pad * 5 - csW * WORLD_H;
-    if (slack0 > 0) recH += Math.round(Math.min(slack0 * 0.35, u * 3));
-    const availH = H - hudH - ctlH - recH - breakH - mktH - pad * 5;
+    // (v1.8: 0.5 instead of 0.8 of margin — bigger tiles, the glow still fits)
+    const csW = availW / (WORLD_W + 0.5);
+    const availH = H - hudH - ctlH - lbH - breakH - mktH - pad * 5;
     cs = Math.min(csW, availH / WORLD_H);
     bx = (W - cs * WORLD_W) / 2;
-    // tall phones: keep board + recipes together as one block (v1.1.0 floated the board alone in the
-    // middle of a big empty band) and split the leftover height 40/60 above/below it
+    // tall phones: the leftover height goes 60% above the board (the toast strip: banners never cover a tile)
     const spare = Math.max(0, availH - cs * WORLD_H);
-    by = hudH + pad + spare * 0.4;
-    const recTop = Math.round(Math.min(H - ctlH - recH - mktH - pad * 3 - breakH, by + cs * WORLD_H + pad));
-    Object.assign(rec.style, { left: pad + 'px', top: recTop + 'px', width: (W - pad * 2) + 'px', height: recH + 'px' });
+    by = hudH + pad + spare * 0.6;
+    const lbTop = Math.round(Math.min(H - ctlH - lbH - mktH - pad * 3 - breakH, by + cs * WORLD_H + pad));
+    const mlb = $('minilb');
+    Object.assign(mlb.style, { left: pad + 'px', top: lbTop + 'px', width: (W - pad * 2) + 'px', height: lbH + 'px' });
+    // recipes: a drawer that opens upward from the bar (over the lower board) with the 📖 toggle
+    const recH = Math.round(Math.min(H * 0.2, u * 9));
+    Object.assign(rec.style, { left: pad + 'px', top: (lbTop - pad * 0.5 - recH) + 'px', width: (W - pad * 2) + 'px', height: recH + 'px', bottom: '' });
     rec.style.setProperty('--ri', Math.floor(Math.min((W - pad * 4) / 13.8, recH / 3.7)) + 'px');
+    rec.classList.add('drawer'); rec.classList.toggle('open', S.rcpOpen);
     Object.assign(ctl.style, { left: pad + 'px', top: (H - ctlH - pad) + 'px', width: (W - pad * 2) + 'px', height: ctlH + 'px' });
     if (mkt.parentElement !== $('app')) $('app').appendChild(mkt);
     Object.assign(mkt.style, { position: 'absolute', left: pad + 'px', top: (H - ctlH - pad - breakH - pad - mktH) + 'px', width: (W - pad * 2) + 'px', height: mktH + 'px' });
     if (auto.parentElement !== hud) hud.insertBefore(auto, hud.querySelector('.spacer'));
+    // toasts live in the strip between the HUD and the board
+    $('toast').style.top = (hudH + Math.round(pad * 0.5)) + 'px';
+    $('toast').style.setProperty('--tzh', Math.max(0, Math.round(by - hudH - pad * 0.5)) + 'px');
   }
   R.resize(W, H, { x: bx, y: by, cs });
   placeCoach();
@@ -306,7 +331,19 @@ function buildStaticUI() {
     rewardedOrFree(() => { S.boostLeft = 180; S.speedIdx = 2; applySpeed(); });
   };
   $('btnSkipTut').onclick = () => { click(); endTutorial(); };
+  // v1.8 mini leaderboard: tap = the full ranking sheet (the game pauses); 📖 = the recipes drawer (portrait)
+  $('mlbMain').onclick = () => { click(); setRecipes(false); openFromPlay(back => showLeaderboard(back, curMode())); };
+  $('btnRecipes').onclick = (e) => { e.stopPropagation(); click(); setRecipes(!S.rcpOpen); };
+  $('recipes').addEventListener('click', () => { if (S.rcpOpen) { click(); setRecipes(false); } });
+  R.onRoulette = onRouletteLand;
   refreshMute();
+}
+/** v1.8 portrait recipes drawer (the 📖 button); landscape keeps the recipes in the left column */
+function setRecipes(open: boolean) {
+  S.rcpOpen = open && document.body.classList.contains('port');
+  const rec = $('recipes');
+  rec.classList.toggle('open', S.rcpOpen);
+  $('btnRecipes').classList.toggle('on', S.rcpOpen);
 }
 function renderRecipes() {
   const r = $('recipes');
@@ -339,6 +376,8 @@ function renderButtons() {
   $('btnSummon').title = t('summon') + ' (4 / S)';
   renderKeyHints();
   $('btnSkipTut').textContent = t('skip') + ' ✕';
+  $('btnRecipes').textContent = t('recipesBtn');
+  mlbSig = '';
   $('adJoker').innerHTML = `<i class="ic ic-ad"></i><img src="${JOKER_ICON}" style="width:1.5em;height:1.5em" alt=""><span>${t('supplyDrop')}</span>`;
   $('adBoost').innerHTML = `<i class="ic ic-ad"></i><i class="ic ic-speed"></i><span>${t('boost')}</span>`;
   $('resumeTxt').textContent = t('tapResume');
@@ -398,7 +437,10 @@ function updateHUD(force = false) {
     if (game.coreHp < lastCore) { el.classList.remove('hit'); void (el as HTMLElement).offsetWidth; el.classList.add('hit'); }
     $('coreTxt').textContent = `${game.coreHp}/${game.coreMax}`; lastCore = game.coreHp;
   }
-  $('btnGrow').classList.toggle('ready', growReady());
+  const gr = growReady();
+  $('btnGrow').classList.toggle('ready', gr);
+  // v1.8: until the first permanent upgrade is bought, an affordable one makes the button shine
+  $('btnGrow').classList.toggle('shine', gr && firstUpgrade());
   const sc = $('sumCost'); if (sc) sc.textContent = String(game.summonCost());
   const jc = $('jokCost'); if (jc) jc.textContent = String(game.jokerCost());
   ($('btnSummon') as HTMLButtonElement).disabled = !game.canSummon() || S.mode !== 'play';
@@ -435,6 +477,89 @@ function updateHUD(force = false) {
   if (auto.textContent !== al) auto.textContent = al;
   renderMarket();
   updateIntel();
+  updateMiniLb();
+}
+/** v1.8: no permanent upgrade bought yet (the Upgrades button shines when one is affordable) */
+function firstUpgrade() { return Object.values(save.upg).every(v => !v); }
+
+// ------------------------------------------------------------------ v1.8 mini leaderboard
+/** refresh the Top 20 of this run's mode in the background: at run start and on wave clears, at most once a minute */
+function mlbFetch(force = false) {
+  const mode = curMode();
+  if (!LB || !LB.online || !mode) return;
+  const now = performance.now();
+  if (!force && now - S.lbFetchAt < 60000) return;
+  S.lbFetchAt = now;
+  LB.fetchTop({ mode }).then(() => { mlbSig = ''; }).catch(() => { });
+}
+const shortNick = (n: string) => { const a = Array.from(n); return a.length > 9 ? a.slice(0, 8).join('') + '…' : n; };
+interface MiniLb { l1: string; l2: string; rank: number; online: boolean; ahead: { nickname: string; wave: number } | null; best: number; cut: number }
+/** the bar's two lines: estimated rank + Top 3 (online) or the local best (offline), and the next target */
+function miniLbState(): MiniLb {
+  const my = Math.max(0, game.wave);
+  const mode = curMode();
+  const cached = LB && LB.online && mode ? LB.cached(mode) : null;
+  if (cached) {
+    const mine = S.lbMine;
+    const rows = cached.filter(r => !(mine && r.nickname === mine.nickname && r.wave === mine.wave)).slice().sort((a, b) => b.wave - a.wave);
+    const above = rows.filter(r => r.wave > my);
+    const rank = above.length + 1;
+    const out = rows.length >= LB_TOP && rank > LB_TOP;
+    const medals = ['🥇', '🥈', '🥉'];
+    const top3 = rows.slice(0, 3).map((r, i) => `${medals[i]}W${r.wave}`).join(' ');
+    const l1 = `🏆 <b>${out ? t('mlbOut') : tf('mlbRank', { r: rank })}</b>${top3 ? ` <span class="t3">${top3}</span>` : ''}`;
+    let l2: string;
+    const ahead = above.length ? above[above.length - 1] : null;
+    if (!rows.length) l2 = t('mlbEmpty');
+    else if (out) l2 = tf('mlbCut', { w: rows[LB_TOP - 1].wave, k: rows[LB_TOP - 1].wave - my + 1 });
+    else if (ahead) l2 = tf('mlbAhead', { nk: esc(shortNick(ahead.nickname)), w: ahead.wave, k: ahead.wave - my });
+    else l2 = tf('mlbTop', { k: my - rows[0].wave }); // nobody above: #1, ahead of the best other row
+    return { l1, l2, rank: out ? LB_TOP + 1 : rank, online: true, ahead, best: 0, cut: out ? rows[LB_TOP - 1].wave : 0 };
+  }
+  const best = S.prevBest;
+  const l1 = `🏆 <b>${tf('mlbBest', { w: best })}</b>`;
+  const l2 = !best ? t('mlbFirst') : my > best ? tf('mlbNewBest', { w: my }) : tf('mlbBestLeft', { k: best - my });
+  return { l1, l2, rank: 0, online: false, ahead: null, best, cut: 0 };
+}
+let mlbSig = '';
+function updateMiniLb() {
+  if (!game || !R) return;
+  const st = miniLbState();
+  const sig = st.l1 + '|' + st.l2;
+  if (sig !== mlbSig) {
+    mlbSig = sig;
+    const b = $('mlbMain');
+    b.querySelector('.l1')!.innerHTML = st.l1;
+    b.querySelector('.l2')!.innerHTML = st.l2;
+  }
+  // rank up (online: the estimated rank improved during this run) / new best (offline: passed the local best once)
+  if (st.online && game.wave >= 1) {
+    if (S.mlbRank > 0 && st.rank < S.mlbRank && st.rank <= LB_TOP) rankUpFx(tf('rankUp', { a: S.mlbRank > LB_TOP ? `${LB_TOP}+` : S.mlbRank, b: st.rank }));
+    S.mlbRank = st.rank;
+  } else if (!st.online && st.best > 0 && game.wave > st.best && !S.mlbBestHit) {
+    S.mlbBestHit = true;
+    rankUpFx(t('newBestUp'));
+  }
+}
+/** gold pulse on the bar + a rising badge with sparks + the rank-up chime */
+function rankUpFx(text: string) {
+  const bar = $('minilb');
+  bar.classList.remove('rankup'); void bar.offsetWidth; bar.classList.add('rankup');
+  setTimeout(() => bar.classList.remove('rankup'), 1500);
+  bar.querySelectorAll('.rankfx, .spk').forEach(e => e.remove());
+  const fx = document.createElement('div');
+  fx.className = 'rankfx'; fx.textContent = text;
+  bar.appendChild(fx);
+  for (let i = 0; i < 10; i++) {
+    const sp = document.createElement('i');
+    sp.className = 'spk';
+    const a = (i / 10) * Math.PI * 2;
+    sp.style.setProperty('--dx', `${Math.round(Math.cos(a) * 60)}px`); sp.style.setProperty('--dy', `${Math.round(Math.sin(a) * 26 - 12)}px`);
+    sp.style.left = `${30 + Math.random() * 40}%`;
+    bar.appendChild(sp);
+  }
+  setTimeout(() => bar.querySelectorAll('.rankfx, .spk').forEach(e => e.remove()), 1800);
+  AUDIO.play('rankup');
 }
 // ------------------------------------------------------------------ v1.3 tactical market
 function marketHTML(): string {
@@ -619,7 +744,7 @@ function bindInput() {
     if (e.pointerType === 'mouse') vs.hover = S.mode === 'play' ? R.pick(e.offsetX, e.offsetY) : -1;
     if (!down || e.pointerId !== down.id) return;
     const dx = e.offsetX - down.x, dy = e.offsetY - down.y;
-    if (!down.moved && Math.hypot(dx, dy) > 8) { down.moved = true; vs.selected = -1; }
+    if (!down.moved && Math.hypot(dx, dy) > 8) { down.moved = true; vs.selected = -1; S.idleT = 0; vs.guide = null; }
     if (down.moved) {
       if (!game.grid[down.idx]) { down = null; vs.drag = null; return; }
       vs.drag = { from: down.idx, sx: e.offsetX, sy: e.offsetY, over: R.pick(e.offsetX, e.offsetY) };
@@ -945,7 +1070,7 @@ function rerollCost() { return 40 + 30 * game.stats.bosses; }
 function showSkills() {
   if (!S.offer.length) { finishSkills(); return; }
   const canTakeAll = !S.takeAllUsed && S.offer.length > 1 && adsShowable();
-  openModal(`<h2>${t('pickSkill')}</h2><div class="cards">${S.offer.map(cardHTML).join('')}</div>
+  openModal(`<h2>${game.pendingStarter ? t('firstCard') : t('pickSkill')}</h2><div class="cards">${S.offer.map(cardHTML).join('')}</div>
     <div class="btnrow">
       ${!S.rerollAdUsed && adsShowable() ? `<button class="btn ad${SDK.adblock ? ' blocked' : ''}" data-a="radd"><i class="ic ic-ad"></i><i class="ic ic-reroll"></i>${t('reroll')}</button>` : ''}
       <button class="btn gold" data-a="rgold" ${game.gold < rerollCost() ? 'disabled' : ''}><i class="ic ic-reroll"></i>${t('reroll')} <i class="ic ic-coin"></i>${rerollCost()}</button>
@@ -1013,7 +1138,22 @@ function recordRunBest() {
     unlockedBefore = now.filter(id => !before.includes(id));
   }
 }
-function reviveCost() { return 30 + 3 * game.wave; }
+/** v1.8: the shard price of a paid continue (the 2nd one): 10 + 1 per wave, at most 45 (was 30 + 3 per wave) */
+function reviveCost() { return Math.min(45, 10 + game.wave); }
+/** a continue is still on the table (max 2 a run) and the player did not choose to post the run instead */
+function canContinue() { return game.canRevive() && !S.reviveForfeit; }
+/** v1.8 game-over nudge: the shards just earned + how far the run was from the player ahead (mini leaderboard) */
+function overNudgeHTML(): string {
+  const st = miniLbState();
+  const my = game.wave;
+  let line: string;
+  if (st.online) {
+    if (st.ahead) line = tf('overNudge', { who: esc(shortNick(st.ahead.nickname)), w: st.ahead.wave, k: st.ahead.wave - my });
+    else if (st.cut) line = tf('overNudge', { who: 'Top 20', w: st.cut, k: st.cut - my + 1 });
+    else line = t('overNudgeTop');
+  } else line = st.best > 0 && my <= st.best ? tf('overNudgeBest', { w: st.best, k: st.best - my }) : t('overNudgeNew');
+  return `<div class="overnudge"><span class="gem"><i class="ic ic-gem"></i>+${S.shardsAwarded}</span><span>${line}</span></div>`;
+}
 /** v1.2 D1 hook: today's seeded challenge card for the game-over screen. */
 function dailyCardHTML(): string {
   const d = dailyInfo(dateKey());
@@ -1029,7 +1169,7 @@ function showGameOver() {
   if (S.mode !== 'over') return;
   // v1.4: "post to ranking" at a revivable game over ends the run there (a revive would raise the wave
   // after a row that can never be updated), so the revive offer goes away with it
-  const canRevive = !game.revived && !S.reviveForfeit;
+  const canRevive = canContinue();
   if (!canRevive && S.lb === 'none') S.lb = 'ask';
   const mins = Math.floor(game.realTime / 60), secs = Math.floor(game.realTime % 60);
   const best = S.daily ? save.daily.best : (save.maps[game.map.id]?.best || 0);
@@ -1056,7 +1196,10 @@ function showGameOver() {
   // v1.2 R5: a Day-1 hook right where the run ends — today's seeded challenge, one tap away
   const dailyCard = dailyCardHTML();
   // v1.2 R6: with no ads to serve choose the free revive instead of a dead ad button
-  const reviveRow = !canRevive ? '' : adsShowable()
+  // v1.8: the first continue of a run is free (no ad, one big button); the 2nd is an ad or a few shards
+  const reviveRow = !canRevive ? '' : game.revivesUsed === 0
+    ? `<div class="btnrow"><button class="btn gold freecont" data-a="revfree">▶ ${t('freeContinue')}<span class="sub">${t('freeContinueSub')} · ${t('reviveDesc')}</span></button></div>`
+    : adsShowable()
     ? `<div class="btnrow">
       <button class="btn ad${SDK.adblock ? ' blocked' : ''}" data-a="revad"><i class="ic ic-ad"></i>${t('revive')}<span class="sub">${t('reviveDesc')}</span></button>
       <button class="btn gold" data-a="revgem" ${save.shards < reviveCost() ? 'disabled' : ''}>${t('revive')} <i class="ic ic-gem"></i>${reviveCost()}</button></div>`
@@ -1076,6 +1219,7 @@ function showGameOver() {
     <div class="note">⏱ ${mins}:${String(secs).padStart(2, '0')} · ✕${game.stats.kills} · ★${game.stats.maxTier}</div>
     ${killerHTML}
     <div class="gemline">${t('shardsEarned')} <i class="ic ic-gem"></i><b>+${S.shardsAwarded}</b> <span class="note">(<i class="ic ic-gem"></i>${save.shards})</span></div>
+    ${overNudgeHTML()}
     ${bpHTML}
     ${goalBadgeHTML()}
     <div id="lbBox" class="lbbox">${lbBoxHTML(canRevive)}</div>
@@ -1084,7 +1228,7 @@ function showGameOver() {
     ${reviveRow}
     ${dblBtn}
     ${dailyCard}
-    <div class="btnrow"><button class="btn" data-a="upg"><i class="ic ic-up"></i>${t('upgrades')}</button>
+    <div class="btnrow"><button class="btn${growReady() && firstUpgrade() ? ' shine' : ''}" data-a="upg"><i class="ic ic-up"></i>${t('upgrades')}</button>
     <button class="btn" data-a="bp">📘 ${t('blueprints')}</button>
     <button class="btn" data-a="maps"><i class="ic ic-map"></i>${t('maps')}</button>
     ${questBtnHTML()}
@@ -1209,7 +1353,7 @@ function refreshLbBox() {
   if (!box || S.mode !== 'over') return;
   const inp = box.querySelector<HTMLInputElement>('#lbNick');
   const hadFocus = !!inp && document.activeElement === inp;
-  box.innerHTML = lbBoxHTML(!game.revived && !S.reviveForfeit);
+  box.innerHTML = lbBoxHTML(canContinue());
   bindLbBox(box);
   if (hadFocus) box.querySelector<HTMLInputElement>('#lbNick')?.focus({ preventScroll: true });
 }
@@ -1281,6 +1425,9 @@ function doRevive() {
   // shards already granted for this run stay granted; later earnings add the difference only
   closeModal();
   S.mode = 'play'; refreshGameplay(); AUDIO.play('revive'); updateHUD(true);
+  // v1.8 counterattack: 4 s of +60% attack speed, announced
+  R.banner(t('counter'), '#7fe9ff', 0.6, 1.6, '#2a8cff');
+  setTimeout(() => AUDIO.play('counter'), 250);
 }
 
 // ------------------------------------------------------------------ v1.3.1 intro sheet (first 60 s + D1 hook)
@@ -1398,6 +1545,11 @@ function frame(now: number) {
     const p = tutFusionPair();
     if (p) vs.finger = { a: p[0], b: p[1] }; else endTutorial();
   }
+  // v1.8 drag guide in waves 1-4: after 6 s without a merge, a dotted arrow shows a merge that is ready
+  if (S.tut === 0 && running && game.wave <= 4 && !vs.drag && vs.selected < 0) {
+    S.idleT += dt; S.guideT -= dt;
+    if (S.idleT > 6 && S.guideT <= 0) { S.guideT = 0.5; const m = game.hasMergeAvailable(); vs.guide = m ? { a: m[0], b: m[1] } : null; }
+  } else if (vs.guide && (game.wave > 4 || vs.drag || S.tut !== 0)) vs.guide = null;
   if ((S.tut === 2 || S.tut === 3) && running) {
     const b = $('btnSummon').getBoundingClientRect();
     vs.fingerPt = { x: b.left + b.width * 0.55, y: b.top + b.height * 0.45 };
@@ -1438,7 +1590,10 @@ function handleEvent(ev: Ev) {
       S.comboT = 2.2;
       break;
     case 'merge':
+      S.idleT = 0; vs.guide = null;
       AUDIO.play(ev.kind === 'prism' ? 'prism' : ev.kind === 'fusion' ? 'fusion' : 'merge', ev.tier);
+      // v1.8 roulette: the reel ticks while it spins (faster at first, slowing down with it)
+      if (ev.spin) for (let i = 0; i < 9; i++) setTimeout(() => AUDIO.play('tick', i), 1000 * 1.25 * (1 - Math.pow(1 - (i + 1) / 10, 1 / 3)));
       // v1.3.1 first 60 s: the first color fusion is the moment the game clicks — keep the note 5 s
       if (ev.kind === 'fusion' && !save.hints.autofight) {
         save.hints.autofight = true; writeSave(); toast(t('autoFight'), 5000);
@@ -1453,14 +1608,29 @@ function handleEvent(ev: Ev) {
       break;
     }
     case 'bosskill': {
-      AUDIO.play('prism'); SDK.happytime(); AUDIO.intense = game.bossAlive;
+      AUDIO.play('slain'); SDK.happytime(); AUDIO.intense = game.bossAlive;
       // v1.3 boss blueprint chest
       const n = Math.min(6, 2 + Math.floor(game.wave / 5));
       grantBlueprints(n);
       setTimeout(() => toast(`📘 ${tf('bpChest', { n })}`), 600);
       break;
     }
-    case 'lucky': AUDIO.play('lucky'); break;
+    case 'lucky': break; // v1.8: the fanfare plays when the roulette lands (onRouletteLand)
+    case 'jackpot': break;
+    case 'mcombo': {
+      // v1.8 merge combo: 🔥 MERGE xN! over the tile, a rising note, +15% attack speed for 3 s
+      const [x, y] = cellCenter(ev.idx);
+      const ctext = ev.n >= 3 ? tf('mergeCombo2', { p: ev.n - 1, n: ev.n }) : tf('mergeCombo', { n: ev.n });
+      R.txts = R.txts.filter(x2 => !x2.s.startsWith('🔥')); // the new step replaces the last popup
+      R.text(x, y - 1.0, ctext, ev.n >= 4 ? '#ff5a3c' : '#ffb347', 0.46 + Math.min(0.2, 0.04 * ev.n), 1.2, '#ff4b1a');
+      AUDIO.play('combo', ev.n);
+      break;
+    }
+    case 'newcol':
+      // v1.8 first secondary / prism of each color this run: ✨ NEW! [color] banner over the light pillar
+      R.banner(tf('newCol', { n: t('n_' + ev.col) }), ev.col === 'K' ? '#d4b0ff' : ev.col === 'W' ? '#ffffff' : HEX[ev.col], 0.7, 1.4, '#ffffff');
+      AUDIO.play('newcol');
+      break;
     case 'unlock': AUDIO.play('unlock'); break;
     case 'mint': AUDIO.play('coin'); break;
     case 'reroll': AUDIO.play('reroll'); break;
@@ -1494,6 +1664,7 @@ function handleEvent(ev: Ev) {
       }
       // v1.5 retention hook: wave 5 cleared = the first boss is down, show what the next stretch is worth
       if (ev.n === 5) showRunBadge();
+      mlbFetch();
       if (game.pendingSkill) setTimeout(startSkillFlow, 900);
       if (game.prepPaused && !S.prepHinted) { S.prepHinted = true; toast(t('prep')); }
       break;
@@ -1507,6 +1678,18 @@ function handleEvent(ev: Ev) {
       if (!save.hints.timeout) { save.hints.timeout = true; writeSave(); toast(t('timeUpHint'), 4200); }
       break;
   }
+}
+
+/** v1.8 a merge roulette landed: hit stop + fanfare (★+1), jackpot (hidden tower) or a plain chime */
+function onRouletteLand(r: Roulette) {
+  if (r.spin === 'star') {
+    game.hitStop = Math.max(game.hitStop, 0.15);
+    AUDIO.play('fanfare');
+  } else if (r.spin === 'hidden') {
+    game.hitStop = Math.max(game.hitStop, 0.2);
+    AUDIO.play('jackpot');
+    R.banner(tf('jackpot', { n: t('n_' + r.col) }), HEX[r.col], 0.8, 1.6, '#ffffff');
+  } else AUDIO.play('merge', r.tier);
 }
 
 // ------------------------------------------------------------------ v1.5 desktop click coach
@@ -1746,6 +1929,8 @@ function exposeTestHooks() {
     get holiday() { return { on: holidayOn(), days: holidayDays(), allDays: [...save.holiday.days], claimed: save.holiday.claimed, skin: R.winter, frame: R.holidayFrame, snow: R.snowCount }; },
     holidayInSeason, holidayCredit, applyHolidaySkin,
     // v1.6
+    // v1.8
+    miniLbState, updateMiniLb, setRecipes, mlbFetch, reviveCost, canContinue, overNudgeHTML, onRouletteLand,
     data: { ENEMY, HIDDEN, cellCenter }, deckCols, openPause, showHidden: () => showHidden(() => closeModal()), growReady, showUpgrades: () => showUpgrades(() => closeModal()), confirmGiveUp: () => confirmGiveUp(() => closeModal()),
   };
 }
@@ -1808,6 +1993,8 @@ function checkMissions() {
     changed = true;
     grantBlueprints(2);
     toast(`✓ ${t('missionDone')} ${missionText(done)} · +${done.reward}💎 · 📘+2`);
+    // v1.8: the shard reward pops over the board too
+    if (R && S.mode === 'play') { R.text(WORLD_W / 2, 2.6, `💎 +${done.reward}`, '#7fe9ff', 0.75, 1.8, '#2a8cff'); R.burst(WORLD_W / 2, 2.8, '#7fe9ff', 26, 3.4); R.ring(WORLD_W / 2, 2.8, 2.4, '#7fe9ff', false, 0.6, 0.14); }
     AUDIO.play('card');
   }
   if (S.daily && game.wave >= 10 && save.daily.date === dateKey() && !save.daily.claimed) {

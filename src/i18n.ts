@@ -7,7 +7,7 @@ const EN = {
   paused: 'Paused', resume: 'Resume', settings: 'Settings', music: 'Music', sfx: 'Sound', language: 'Language',
   restart: 'Restart run', upgrades: 'Upgrades', playAgain: 'Play again', gameOver: 'Core shattered',
   reached: 'Reached wave', best: 'Best', shardsEarned: 'Chroma Shards', revive: 'Revive',
-  reviveDesc: 'Push enemies back, core 50%', double: 'x2 Shards', pickSkill: 'Choose a skill',
+  reviveDesc: 'Push enemies back, full core', double: 'x2 Shards', pickSkill: 'Choose a skill',
   reroll: 'Reroll', takeAll: 'Take all', level: 'Lv', max: 'MAX', back: 'Back', close: 'Close',
   noAd: 'No ad available right now. Try again later!', adblock: 'Ads are blocked by an ad blocker.',
   adLoading: 'Loading ad…', rewardGot: 'Reward received!', tapResume: 'Tap to resume',
@@ -72,7 +72,7 @@ const EN = {
   unlockAd: 'Unlock', unlockAdLater: 'Ad unlock: between waves', unlockAdLeft: '{n} ad unlocks left this run', lockedTip: 'Locked tile: tap to unlock',
   noSpace: 'No free tile!', supplyDrop: 'Supply drop', blueprints: 'Blueprints', bpDesc: 'Duplicate cards level up a tower for good: +6% stats per level. Glow at Lv.5 and Lv.10.',
   bpUp: 'Level up', bpChest: 'Blueprint chest! +{n} cards', bpCards: 'cards', claim1: 'Claim 1×', doubleBp: 'x2 Shards & Blueprints', bpRun: 'Blueprints this run',
-  lucky: 'LUCKY MERGE!', tileBonus: 'Unlocked tile: +15% dmg', missionBp: '+2 blueprint cards',
+  tileBonus: 'Unlocked tile: +15% dmg', missionBp: '+2 blueprint cards',
   // v1.3.1 first 60 s + D1
   goalTitle: 'Protect the Prism Core', goal1: 'Grey invaders pour down the road',
   goal2: 'Same color = upgrade · different color = evolve', goal3: 'Drag a tower onto another to merge',
@@ -113,6 +113,16 @@ const EN = {
   speedNudge: '⏩ Try 2× speed to play faster', goldLoop: '💰 Gold from kills! Summon again to power up', earlyCall: 'Early call',
   hiddenShort: 'Hidden', lbShort: 'Ranking',
   timeUp: 'TIME UP · next wave!', timeUpHint: 'Waves last 60 s (boss 78 s) — then the next one rolls in on top',
+  // v1.8
+  lucky: '✨ LUCKY ★+1!', bossSlain: '💥 BOSS SLAIN!', jackpot: '🌟 HIDDEN! {n}', newCol: '✨ NEW! {n}', mergeCombo: '🔥 MERGE x{n}!', mergeCombo2: '🔥 MERGE x{p} → x{n}!',
+  counter: '⚔ COUNTER! Attack speed +60% · 4s', freeContinue: 'Continue free', freeContinueSub: 'Your first continue is on us',
+  firstCard: 'First skill card! Pick one', recipesBtn: '📖 Recipes', rankUp: '🚀 RANK UP! #{a} → #{b}', newBestUp: '🎉 NEW BEST!',
+  mlbRank: 'Rank #{r}', mlbOut: 'Outside Top 20', mlbAhead: 'Next: {nk} (W{w}) · -{k} Wave', mlbTop: '👑 #1! {k} Wave ahead of #2',
+  mlbTopOnly: '👑 #1! Nobody else yet', mlbCut: 'Top 20 cut W{w} · -{k} Wave', mlbEmpty: 'No records yet · take #1!',
+  mlbBest: 'My best W{w}', mlbBestLeft: '-{k} Wave to your best', mlbNewBest: '🎉 New best run! W{w}', mlbFirst: 'Set your first record!',
+  overNudge: '{who} (W{w}) was {k} Wave ahead! Upgrade and pass them right away', overNudgeBest: '{k} Wave short of your best (W{w})! Upgrade and beat it',
+  overNudgeTop: 'You lead the board! Upgrade to stay on top', overNudgeNew: 'New best! Upgrade and go even further',
+  shardsNow: 'Shards now', guideHint: 'Drag onto the glowing tower!',
 };
 type Dict = typeof EN;
 const KO: Dict = {
@@ -121,7 +131,7 @@ const KO: Dict = {
   paused: '일시정지', resume: '계속하기', settings: '설정', music: '음악', sfx: '효과음', language: '언어',
   restart: '다시 시작', upgrades: '강화', playAgain: '다시 하기', gameOver: '코어 파괴',
   reached: '도달 웨이브', best: '최고', shardsEarned: '크로마 샤드', revive: '부활',
-  reviveDesc: '적을 밀어내고 코어 50% 회복', double: '샤드 2배', pickSkill: '스킬을 고르세요',
+  reviveDesc: '적 밀어내기 · 코어 완전 회복', double: '샤드 2배', pickSkill: '스킬을 고르세요',
   reroll: '새로고침', takeAll: '모두 받기', level: 'Lv', max: 'MAX', back: '뒤로', close: '닫기',
   noAd: '지금은 광고가 없어요. 잠시 후 다시 시도해 주세요!', adblock: '광고 차단기로 광고가 막혀 있어요.',
   adLoading: '광고 불러오는 중…', rewardGot: '보상 획득!', tapResume: '눌러서 계속',
@@ -186,7 +196,7 @@ const KO: Dict = {
   unlockAd: '해금', unlockAdLater: '광고 해금: 웨이브 사이에 가능', unlockAdLeft: '이번 판 광고 해금 {n}회 남음', lockedTip: '잠긴 타일: 눌러서 해금',
   noSpace: '빈 칸이 없어요!', supplyDrop: '보급 상자', blueprints: '청사진', bpDesc: '중복 카드로 타워를 영구 강화: 레벨당 능력치 +6%. Lv.5·Lv.10에 광채.',
   bpUp: '레벨 업', bpChest: '청사진 상자! 카드 +{n}', bpCards: '카드', claim1: '1배 받기', doubleBp: '샤드·청사진 2배', bpRun: '이번 판 청사진',
-  lucky: '럭키 머지!', tileBonus: '해금 타일: 피해 +15%', missionBp: '청사진 카드 +2',
+  tileBonus: '해금 타일: 피해 +15%', missionBp: '청사진 카드 +2',
   // v1.3.1 첫 60초·D1
   goalTitle: '프리즘 코어를 지켜라', goal1: '회색 침략자가 길을 따라 몰려와요',
   goal2: '같은 색 = 강화 · 다른 색 = 진화', goal3: '타워를 끌어다 다른 타워에 놓아 합치기',
@@ -227,6 +237,16 @@ const KO: Dict = {
   speedNudge: '⏩ 2배속으로 더 빠르게 진행해 보세요', goldLoop: '💰 처치 골드 획득! 다시 소환해서 강해지세요', earlyCall: '빠른 호출',
   hiddenShort: '히든', lbShort: '랭킹',
   timeUp: '시간 초과 · 다음 웨이브!', timeUpHint: '웨이브는 60초(보스 78초) — 지나면 다음 웨이브가 겹쳐 들어와요',
+  // v1.8
+  lucky: '✨ LUCKY ★+1!', bossSlain: '💥 BOSS SLAIN!', jackpot: '🌟 HIDDEN! {n}', newCol: '✨ NEW! {n}', mergeCombo: '🔥 MERGE x{n}!', mergeCombo2: '🔥 MERGE x{p} → x{n}!',
+  counter: '⚔ 반격! 공격 속도 +60% · 4초', freeContinue: '무료로 이어하기', freeContinueSub: '첫 이어하기는 무료!',
+  firstCard: '첫 스킬 카드! 하나를 고르세요', recipesBtn: '📖 조합표', rankUp: '🚀 RANK UP! #{a} → #{b}', newBestUp: '🎉 NEW BEST!',
+  mlbRank: '예상 #{r}', mlbOut: 'Top 20 밖', mlbAhead: '앞: {nk}(W{w}) · -{k} Wave', mlbTop: '👑 1위 질주! 2위와 {k} Wave 차',
+  mlbTopOnly: '👑 1위! 아직 경쟁자 없음', mlbCut: '랭킹 커트 W{w}까지 -{k} Wave', mlbEmpty: '아직 기록 없음 · 1위 도전!',
+  mlbBest: '내 최고 W{w}', mlbBestLeft: '최고 기록까지 -{k} Wave', mlbNewBest: '🎉 신기록 진행 중! W{w}', mlbFirst: '첫 기록에 도전!',
+  overNudge: '아까 앞사람 {who}(W{w})까지 {k} Wave 차이! 업그레이드 찍고 바로 추월', overNudgeBest: '내 최고(W{w})까지 {k} Wave 차이! 업그레이드 찍고 바로 경신',
+  overNudgeTop: '지금 1위! 업그레이드로 격차를 더 벌려요', overNudgeNew: '신기록! 업그레이드 찍고 더 멀리 가요',
+  shardsNow: '보유 샤드', guideHint: '빛나는 타워 위로 끌어다 놓아요!',
 };
 export const DICTS: Record<Lang, Dict> = { en: EN, ko: KO };
 let cur: Lang = 'en';

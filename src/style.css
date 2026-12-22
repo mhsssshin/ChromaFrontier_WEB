@@ -223,7 +223,7 @@ img.mini { width: 1.3em; height: 1.3em; vertical-align: -0.3em; }
 .toast.hint img { width: 1.8em; height: 1.8em; }
 .toast.hint img.crest { width: 1.1em; height: 1.3em; }
 #fingerDom { position: absolute; z-index: 6; pointer-events: none; transform-origin: 30% 5%; filter: drop-shadow(0 4px 6px #0008); }
-.modal-open #toast { top: auto; bottom: 2%; }
+.modal-open #toast { top: auto !important; bottom: 2%; }
 
 /* ---------- v1.3 Iron Grid: market, AUTO-WAVE, unlock / blueprint sheets ---------- */
 .market { display: flex; gap: 0.3em; align-items: stretch; z-index: 4; }
@@ -465,3 +465,44 @@ body.kb .brk .intel .ix:not(.next) { display: none; }
 /* v1.7 Early Call: the gold for starting the next wave now, as a badge on the button */
 .btn.next .ecall { display: inline-block; margin-left: 0.35em; padding: 0.05em 0.4em; border-radius: 0.7em; background: #2a1600; color: #ffd84a; font-size: 0.82em; font-weight: 800; line-height: 1.3; box-shadow: 0 0 0 1px #ffd84a88; white-space: nowrap; }
 .btn.next.fight .ecall { background: #4a0f22; }
+
+/* ---------- v1.8 mini leaderboard bar + recipes drawer ---------- */
+.minilb { position: absolute; z-index: 5; display: flex; gap: 0.4em; align-items: stretch; }
+.mlbmain { flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: center; gap: 0.1em; padding: 0.15em 0.7em; border-radius: 0.8em; border: 2px solid #ffd84a55; background: linear-gradient(90deg, #1d1840f2, #2a2160f2); color: #fff; font: inherit; text-align: left; cursor: pointer; line-height: 1.15; overflow: hidden; }
+.mlbmain:active { transform: scale(.98); }
+.mlbmain .l1 { font-size: 0.86em; color: #ffe9a6; white-space: nowrap; }
+.mlbmain .l1 b { color: #ffd84a; font-weight: normal; }
+.mlbmain .l1 .t3 { color: #d9d4ff; margin-left: 0.25em; font-size: 0.92em; }
+.mlbmain .l2 { font-size: 0.8em; color: #cfe9ff; white-space: nowrap; }
+.btn.small.rcpbtn { flex: 0 0 auto; min-height: 0; padding: 0 0.75em; font-size: 0.82em; border-radius: 0.8em; white-space: nowrap; }
+.rcpbtn.on { background: linear-gradient(#ffd84a, #f0a830); color: #2a1a00; }
+.land .rcpbtn { display: none; }
+.land .mlbmain { gap: 0.05em; padding: 0.15em 0.6em; }
+.land .mlbmain .l1 .t3 { display: block; margin-left: 0; }
+.land .mlbmain .l2 { overflow: hidden; text-overflow: ellipsis; }
+.minilb.rankup .mlbmain { animation: rankup 1.4s ease-out; }
+@keyframes rankup { 0% { box-shadow: 0 0 0 0 #ffd84aee; background: linear-gradient(90deg, #ffd84a, #ff9a2a); } 35% { box-shadow: 0 0 18px 6px #ffd84aaa; } 100% { box-shadow: 0 0 0 0 #ffd84a00; } }
+.minilb .rankfx { position: absolute; left: 50%; top: -0.2em; transform: translate(-50%, 0); z-index: 6; pointer-events: none; white-space: nowrap; font-size: 1.05em; color: #ffe14d; text-shadow: 0 2px 0 #1a1530, 0 0 10px #ff9a2a; animation: rankfx 1.7s ease-out forwards; }
+@keyframes rankfx { 0% { opacity: 0; transform: translate(-50%, 0.4em) scale(.7); } 15% { opacity: 1; transform: translate(-50%, -1.2em) scale(1.15); } 70% { opacity: 1; transform: translate(-50%, -1.6em) scale(1); } 100% { opacity: 0; transform: translate(-50%, -2.2em); } }
+.minilb .spk { position: absolute; top: 40%; width: 6px; height: 6px; border-radius: 2px; background: #ffe14d; box-shadow: 0 0 6px #ffb347; pointer-events: none; animation: spk 0.9s ease-out forwards; }
+@keyframes spk { to { transform: translate(var(--dx), var(--dy)) rotate(180deg); opacity: 0; } }
+/* portrait: the recipes are a drawer above the bar (📖 toggle); tap it to close */
+#recipes.drawer { z-index: 6; background: #0d0b1ff2; border-color: #ffd84a66; box-shadow: 0 -0.4em 1.2em #0008; transform-origin: bottom center; }
+#recipes.drawer:not(.open) { display: none; }
+#recipes.drawer.open { animation: drawerIn 0.18s ease-out; }
+@keyframes drawerIn { from { opacity: 0; transform: translateY(0.6em) scaleY(.92); } }
+/* portrait toasts sit in the strip between the HUD and the board (never over a tile) */
+.port #toast { max-width: 96%; gap: 0.25em; }
+.port .toast { font-size: 0.82em; padding: 0.3em 0.75em; border-radius: 0.8em; }
+.port .toast.hint { flex-wrap: nowrap; max-width: 100%; text-align: left; gap: 0.3em; }
+.port .toast.hint img { width: 1.5em; height: 1.5em; flex: 0 0 auto; }
+.port .toast.hint img.crest { width: 0.95em; height: 1.1em; }
+/* play / game-over Upgrades shine until the first upgrade is bought */
+.btn.shine { position: relative; overflow: hidden; box-shadow: 0 0 0 2px #ffd84a, 0 0 12px #ffd84a99; }
+.btn.shine::after { content: ''; position: absolute; top: 0; bottom: 0; width: 40%; left: -60%; background: linear-gradient(100deg, transparent, #ffffffaa, transparent); animation: shine 1.6s ease-in-out infinite; pointer-events: none; }
+@keyframes shine { 60%, 100% { left: 130%; } }
+/* game over: the free first continue + the "pass the player ahead" nudge */
+.btn.freecont { flex: 1; font-size: 1.15em; padding: 0.55em 0.8em; flex-direction: column; animation: pulse 1.1s infinite; }
+.btn.freecont .sub { font-size: 0.62em; opacity: .9; }
+.overnudge { display: flex; align-items: center; gap: 0.5em; padding: 0.45em 0.7em; border-radius: 0.8em; border: 2px solid #7fe9ff66; background: linear-gradient(90deg, #12304a, #1d1a40); font-size: 0.9em; line-height: 1.25; }
+.overnudge .gem { flex: 0 0 auto; color: #7fe9ff; font-size: 1.1em; white-space: nowrap; }

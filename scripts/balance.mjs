@@ -7,7 +7,10 @@
 // v1.3 Iron Grid: both bots also use the 3-slot market; the good bot places AMP/REL/MNT next to the towers
 // they help most, rerolls with its free reroll, and opens locked tiles when it is short of space.
 // The report adds gold-economy checkpoints (gold banked + total income at waves 10/20/25) so inflation shows.
-// Usage: npm run balance            (SEEDS=24 by default; NOGRID=1 = v1.2 behaviour for comparison)
+// v1.8: every bot takes the free first revive (the "continue" offer) when the core falls. `minutes` / `avgWave` /
+// `die20-40%` are measured at the first game over (before the revive); `minRev` / `waveRev` include the revive.
+// Pacing target: fresh/casual 9-10 min before the revive, 12-13.5 min with it; mid/good keeps dying in waves 20-40.
+// Usage: npm run balance (ONLYC=regex picks configs, DBG=1 prints every run, NOREV=1 = no revive)            (SEEDS=24 by default; NOGRID=1 = v1.2 behaviour for comparison)
 import { build } from 'esbuild';
 import { mkdtempSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
@@ -19,6 +22,8 @@ const out = join(dir, 'sim.mjs');
 await build({ entryPoints: ['scripts/balance_entry.ts'], bundle: true, format: 'esm', platform: 'node', outfile: out, logLevel: 'error' });
 const { Game, CARDS, COMPLEMENT, isSupport, isAttacker, ELEM } = await import(pathToFileURL(out).href);
 const NOGRID = !!process.env.NOGRID;
+const NOREV = !!process.env.NOREV;
+const ONLYC = process.env.ONLYC ? new RegExp(process.env.ONLYC) : null;
 
 function mulberry(a) { return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
 const SEEDS = Number(process.env.SEEDS || 24);
@@ -92,6 +97,7 @@ function play(meta, seed, skill, map = 'ring') {
   const eco = {};
   // v1.6: boss fight length (spawn -> kill, game seconds) and forced waves (60 s limit)
   const bossTimes = []; let bossT0 = -1;
+  let pre = null;
   while (t < 3600) {
     const dt = 1 / 30;
     g.update(dt); t += dt; think -= dt;
@@ -104,6 +110,10 @@ function play(meta, seed, skill, map = 'ring') {
     lastGold = g.gold;
     for (const w of [10, 20, 25]) if (g.wave === w && !eco[w]) eco[w] = { bank: g.gold, income };
     if (g.pendingSkill) { g.takeCard(pickCard(g, g.offerCards(), skill)); g.resumeAfterSkill(); }
+    if (g.over && !pre) {
+      pre = { wave: g.wave, min: +(t / 60).toFixed(1), killer: g.killer(), shards: g.shardsEarned() };
+      if (!NOREV) { g.revive(); continue; }
+    }
     if (g.over) break;
     if (think > 0) continue;
     think = reaction;
@@ -135,7 +145,9 @@ function play(meta, seed, skill, map = 'ring') {
     if (g.canSummon()) g.summon();
     if (skill === 'good' && !NOJ && g.gold > g.jokerCost() + 2 * g.summonCost()) g.buyJoker();
   }
-  return { wave: g.wave, min: +(t / 60).toFixed(1), kills: g.stats.kills, maxTier: g.stats.maxTier, shards: g.shardsEarned(), killer: g.killer(),
+  if (!pre) pre = { wave: g.wave, min: +(t / 60).toFixed(1), killer: g.killer(), shards: g.shardsEarned() };
+  return { wave: pre.wave, min: pre.min, waveRev: g.wave, minRev: +(t / 60).toFixed(1), kills: g.stats.kills, maxTier: g.stats.maxTier, shards: pre.shards, killer: pre.killer,
+    jackpots: g.stats.hiddenJackpots, endKiller: g.killer(),
     eco, buys: g.marketBuys, unlocks: g.unlocks, mint: g.stats.mintGold, lucky: g.stats.luckyMerges,
     bossSec: bossTimes.length ? bossTimes.reduce((a, b) => a + b, 0) / bossTimes.length : 0, timeouts: g.timeouts || 0 };
 }
@@ -153,8 +165,10 @@ configs.push({ key: 'twin/mid/good', meta: metas.mid, skill: 'good', map: 'twin'
 function ecoAvg(runs, w, k) { const v = runs.filter(r => r.eco[w]).map(r => r.eco[w][k]); return v.length ? Math.round(v.reduce((a, b) => a + b, 0) / v.length) : '-'; }
 const res = {};
 for (const c of configs) {
+  if (ONLYC && !ONLYC.test(c.key)) continue;
   const runs = [];
   for (let s = 1; s <= SEEDS; s++) runs.push(play(c.meta, s * 7919, c.skill, c.map));
+  if (process.env.DBG) for (const r of runs) console.log(c.key, 'pre', r.wave, r.min, r.killer, '-> end', r.waveRev, r.minRev, r.endKiller);
   const ws = runs.map(r => r.wave).sort((a, b) => a - b);
   const avg = k => +(runs.reduce((a, r) => a + r[k], 0) / runs.length).toFixed(1);
   const pct = f => Math.round(100 * runs.filter(f).length / runs.length);
@@ -163,7 +177,7 @@ for (const c of configs) {
   res[c.key] = {
     avgWave: avg('wave'), median: ws[Math.floor(ws.length / 2)], min: ws[0], max: ws[ws.length - 1],
     'past10%': pct(r => r.wave > 10), 'die20-40%': pct(r => r.wave >= 20 && r.wave <= 40),
-    minutes: avg('min'), shards: avg('shards'),
+    minutes: avg('min'), minRev: avg('minRev'), waveRev: avg('waveRev'), shards: avg('shards'), jackpot: avg('jackpots'),
     hist: `<10:${runs.filter(r => r.wave < 10).length} 10s:${runs.filter(r => r.wave >= 10 && r.wave < 20).length} 20s:${runs.filter(r => r.wave >= 20 && r.wave < 30).length} 30s:${runs.filter(r => r.wave >= 30 && r.wave < 40).length} 40+:${runs.filter(r => r.wave >= 40).length}`,
     buys: avg('buys'), unlocks: avg('unlocks'), mint: avg('mint'), lucky: avg('lucky'), bossSec: avg('bossSec'), timeouts: avg('timeouts'),
     'bank@10': ecoAvg(runs, 10, 'bank'), 'inc@10': ecoAvg(runs, 10, 'income'), 'bank@20': ecoAvg(runs, 20, 'bank'), 'inc@20': ecoAvg(runs, 20, 'income'),

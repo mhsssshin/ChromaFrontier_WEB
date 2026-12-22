@@ -1,22 +1,432 @@
 {
-  "date": "2026-12-21T08:53:02.690Z",
-  "passed": 3,
-  "total": 3,
+  "date": "2026-12-22T00:59:19.930Z",
+  "passed": 85,
+  "total": 85,
   "results": [
+    {
+      "name": "boots straight into wave 1 with no console errors (desktop 1216x684)",
+      "ok": true,
+      "ms": 6686
+    },
+    {
+      "name": "tutorial: first merge < 5s, two guided summons (Yellow, Red), then a guided first fusion (Orange)",
+      "ok": true,
+      "ms": 4381
+    },
+    {
+      "name": "merge rules: fusion (R+Y=O), prism (O+B=W, O+G=K), joker, invalid swap",
+      "ok": true,
+      "ms": 591
+    },
+    {
+      "name": "waves progress and every 5th wave is a boss; boss kill -> happytime -> midgame -> 3 skill cards",
+      "ok": true,
+      "ms": 40360
+    },
+    {
+      "name": "rewarded 2x speed during wave break: mutes during ad, grants 3 min of 2x",
+      "ok": true,
+      "ms": 11428
+    },
     {
       "name": "v1.2 ad failure (unfilled): the first offer is granted free, then ad CTAs are withdrawn (no dead buttons)",
       "ok": true,
-      "ms": 11373
+      "ms": 11033
     },
     {
       "name": "adblock: rewarded buttons marked blocked and give no reward; game fully playable",
       "ok": true,
-      "ms": 10150
+      "ms": 10110
+    },
+    {
+      "name": "game over -> shards saved -> revive (rewarded) -> game over again -> play again (midgame) resets run",
+      "ok": true,
+      "ms": 23227
+    },
+    {
+      "name": "meta upgrades: buy with shards, persists across reload, applies to the next run",
+      "ok": true,
+      "ms": 1509
+    },
+    {
+      "name": "pause on blur/visibility; tap to resume; pause menu stops gameplay",
+      "ok": true,
+      "ms": 5127
+    },
+    {
+      "name": "language: English by default, Korean toggle in settings persists",
+      "ok": true,
+      "ms": 3050
+    },
+    {
+      "name": "SDK muteAudio setting is respected (?muteAudio=true)",
+      "ok": true,
+      "ms": 583
+    },
+    {
+      "name": "mobile portrait 390x844: touch drag merges, summon tap works, no overflow",
+      "ok": true,
+      "ms": 5147
+    },
+    {
+      "name": "mobile landscape 800x450 and tablet 1080x607 layouts",
+      "ok": true,
+      "ms": 8447
+    },
+    {
+      "name": "desktop iframe sizes (907x510 inside an iframe, 1920x1080)",
+      "ok": true,
+      "ms": 11638
+    },
+    {
+      "name": "real CrazyGames SDK (local environment on localhost): init, events, rewarded ad callbacks never freeze the game",
+      "ok": true,
+      "ms": 15427
+    },
+    {
+      "name": "color affinity: weak x2 (complement), resist x0.5 (own color), WEAK label, lightning shatters shields, splitters split",
+      "ok": true,
+      "ms": 578
+    },
+    {
+      "name": "bosses: King summons at 60%, Shifter changes color at 75%, Bulwark re-shields at 66%; boss rotation 5/10/15",
+      "ok": true,
+      "ms": 1791
+    },
+    {
+      "name": "maps: Crossing/Twin Gates lock behind progress, have path-blocked cells and Prism tiles; unlock via best wave",
+      "ok": true,
+      "ms": 10803
+    },
+    {
+      "name": "daily challenge: same seed/modifiers per day, deterministic waves, best + reward + streak saved",
+      "ok": true,
+      "ms": 1511
+    },
+    {
+      "name": "save migration: a v1.0 save keeps shards/upgrades/best and gains maps + missions",
+      "ok": true,
+      "ms": 1015
+    },
+    {
+      "name": "skill cards show rarity + archetype; no midgame ad in the first 3 minutes of a session",
+      "ok": true,
+      "ms": 6699
+    },
+    {
+      "name": "mobile portrait 390x844: crested wave preview, skill cards and game-over sheet fit and stay readable",
+      "ok": true,
+      "ms": 14619
+    },
+    {
+      "name": "v1.1.1 mobile/foldable viewports in a CrazyGames-style iframe (resized after load): board, grid, HUD, pixels",
+      "ok": true,
+      "ms": 11172
+    },
+    {
+      "name": "v1.1.1 mid-game fold/unfold + GPU cache loss during BOSS DOWN -> next-wave banners: recovers, no black blobs, banners queued",
+      "ok": true,
+      "ms": 11387
+    },
+    {
+      "name": "v1.2 opening density: wave 1 is 14 foes at a <=0.6s spawn gap and 4 of them walk in immediately",
+      "ok": true,
+      "ms": 3986
+    },
+    {
+      "name": "v1.2 readable damage: chip damage folds into one running number and WEAK still prints once",
+      "ok": true,
+      "ms": 585
+    },
+    {
+      "name": "v1.2 right-hand intel: next boss, wave count and kill combo during play",
+      "ok": true,
+      "ms": 1615
+    },
+    {
+      "name": "v1.2 skip button sits in the HUD, clear of the board; portrait HUD still fits",
+      "ok": true,
+      "ms": 1120
+    },
+    {
+      "name": "v1.2 game over: daily challenge card (seed + reward) starts today's seeded run in one tap",
+      "ok": true,
+      "ms": 2830
+    },
+    {
+      "name": "v1.2 no-ads game over offers a free revive instead of a dead ad button",
+      "ok": true,
+      "ms": 11958
+    },
+    {
+      "name": "v1.3 market: 3 slots, buying places the unit and charges gold, free reroll then gold reroll (15 + 3*wave)",
+      "ok": true,
+      "ms": 12342
+    },
+    {
+      "name": "v1.3 conduits: AMP +20% attack speed, REL copies Blue slow onto Red (35%), MNT pays wave-end gold",
+      "ok": true,
+      "ms": 1383
+    },
+    {
+      "name": "v1.3 REL safety: adjacent relays never feed each other; conduits recompute only on board changes; frames stay smooth",
+      "ok": true,
+      "ms": 3102
+    },
+    {
+      "name": "v1.3 locked prism tiles: summons skip them, tap opens the unlock sheet, gold unlock (80 -> 160) gives +15% damage",
+      "ok": true,
+      "ms": 1256
+    },
+    {
+      "name": "v1.3 rewarded tile unlock: between waves only, at most 2 per run, Ad label on the button",
+      "ok": true,
+      "ms": 10980
+    },
+    {
+      "name": "v1.3 Basic Launch (adsDown): market reroll + tile unlock + supply drop fall back, no dead ad buttons",
+      "ok": true,
+      "ms": 10741
+    },
+    {
+      "name": "v1.3 save v2 -> v3: shards, upgrades, missions, maps and daily streak kept; blueprints + AUTO-WAVE added",
+      "ok": true,
+      "ms": 903
+    },
+    {
+      "name": "v1.3 AUTO-WAVE: waves 1-2 flow on their own; OFF holds the break before wave 3+ until FIGHT WAVE",
+      "ok": true,
+      "ms": 33089
+    },
+    {
+      "name": "v1.3 Lucky Merge (seeded) + blueprints: chest cards, level-up with shards, +6% in the next run, x2 claim at game over",
+      "ok": true,
+      "ms": 6819
+    },
+    {
+      "name": "v1.3.1 first run: goal card freezes the wave countdown, says the 3 basics, closes on tap, tutorial follows",
+      "ok": true,
+      "ms": 5426
+    },
+    {
+      "name": "v1.3.1 mobile 390x844: goal card + daily strip fit with no clipping (touch)",
+      "ok": true,
+      "ms": 2479
+    },
+    {
+      "name": "v1.3.1 opening safety: portal->core >= 4 s and waves 1-2 save the core once (heal + 5 s shield)",
+      "ok": true,
+      "ms": 1057
+    },
+    {
+      "name": "v1.3.1 first fusion hint (5 s, once) and the wave-3 \"ready\" toast",
+      "ok": true,
+      "ms": 9774
+    },
+    {
+      "name": "v1.3.1 returning player: pre-run daily card once a session + a 1.2 s \"welcome back\" toast",
+      "ok": true,
+      "ms": 2651
+    },
+    {
+      "name": "v1.3.1 save storage: localStorage is read when the SDK data module answers null, and every write hits both",
+      "ok": true,
+      "ms": 570
+    },
+    {
+      "name": "v1.3.2 HUD: the Wave/BOSS pill never overflows or touches the core/gold pills (390x844, 360x640, 320x568; EN + KO)",
+      "ok": true,
+      "ms": 7847
+    },
+    {
+      "name": "v1.4 desktop: click-select then click-merge / click-move, hover range + fusion preview, Esc cancels",
+      "ok": true,
+      "ms": 1694
+    },
+    {
+      "name": "v1.4 keyboard: 1-3 buy, 4 summon, R reroll, A auto-wave, Space starts the wave / pauses / resumes",
+      "ok": true,
+      "ms": 907
+    },
+    {
+      "name": "v1.4 layout: key hint bar clear of board/panels at 1280x720 (EN+KO), hidden on 390x844 / 844x390; sheets fit",
+      "ok": true,
+      "ms": 3877
+    },
+    {
+      "name": "v1.4 ranking offline (?nosdk=1): zero leaderboard requests, no post form, local best fallback in pause + game over",
+      "ok": true,
+      "ms": 2322
+    },
+    {
+      "name": "v1.4 ranking online (mocked): no form before revive, Skip sends nothing, one POST per run with the exact body",
+      "ok": true,
+      "ms": 7870
+    },
+    {
+      "name": "v1.4 ranking: \"post now\" at a revivable game over ends the run (no revive left) and shows the form",
+      "ok": true,
+      "ms": 1712
+    },
+    {
+      "name": "v1.4 ranking failures: POST 500, aborted and hanging GETs fall back quietly (no errors, game keeps running)",
+      "ok": true,
+      "ms": 7498
+    },
+    {
+      "name": "v1.4 ranking on the owner portal: mhsssshin.github.io (no SDK) is online, any other host stays offline",
+      "ok": true,
+      "ms": 3943
+    },
+    {
+      "name": "v1.5 desktop coach: 3 s \"click a tower -> click an empty tile\" once before wave 1, inside the board, clear of the key bar (EN+KO)",
+      "ok": true,
+      "ms": 11368
+    },
+    {
+      "name": "v1.5 first run: the first color fusion lands within 10 s (market Yellow or guided summons), fusion toast reused",
+      "ok": true,
+      "ms": 10886
+    },
+    {
+      "name": "v1.5 wave-5 badge: one line (next boss + cheapest upgrade), never over the HUD (390x844, 844x390, 1280x720 x EN/KO)",
+      "ok": true,
+      "ms": 8153
+    },
+    {
+      "name": "v1.5 daily quests: daily run / 3 fusions / wave 5 pay shards once, UTC day reset, ranking button opens the daily tab",
+      "ok": true,
+      "ms": 8710
+    },
+    {
+      "name": "v1.5 streak: 3 days in a row = bonus + ticket refill, one missed day spends the ticket, no ticket = quiet reset",
+      "ok": true,
+      "ms": 7726
+    },
+    {
+      "name": "v1.5 save v3 -> v4: everything kept, quests added (1 ticket); a bad v4 quest block is cleaned",
+      "ok": true,
+      "ms": 1167
+    },
+    {
+      "name": "v1.5.1 holiday: UTC Dec 20 - Jan 5 every year, ?holiday=1 / ?holiday=0 overrides, snow + winter sky + toggle",
+      "ok": true,
+      "ms": 7857
+    },
+    {
+      "name": "v1.5.1 holiday skin toggle: off clears the winter sky, snow and accents at once and stays off after reload",
+      "ok": true,
+      "ms": 2298
+    },
+    {
+      "name": "v1.5.1 holiday 5-day streak: 1 run or all 3 quests credit a day once; day 5 pays +100 + frame once; nothing after Jan 5",
+      "ok": true,
+      "ms": 8970
+    },
+    {
+      "name": "v1.5.1 holiday layout: quest sheet + quest button + HUD fit with no overlap or clipping (1280x720, 390x844 x EN/KO)",
+      "ok": true,
+      "ms": 4026
+    },
+    {
+      "name": "v1.6 balance: bosses -22% HP, Purple pull 0.5 capped per foe (bosses less), wells do not stack, pull slow 0.55, R/O burn and O never stuns",
+      "ok": true,
+      "ms": 633
+    },
+    {
+      "name": "v1.6 wave clock: 60 s (boss 78 s) then the next wave rolls in on top, HUD countdown, boss skill still paid, alive cap 90",
+      "ok": true,
+      "ms": 1542
     },
     {
       "name": "v1.6 modes: mode badge from wave 2 + one-time hint, pause lists the other maps/Daily, give up banks shards then opens the map sheet",
       "ok": true,
-      "ms": 7146
+      "ms": 7242
+    },
+    {
+      "name": "v1.6 hidden towers: shard unlock, auto-deck up to 3, pick 3 of 5 (kept), summons/market bring them, merge only with themselves, not in the Daily",
+      "ok": true,
+      "ms": 1555
+    },
+    {
+      "name": "v1.6 hidden tower gimmicks: Midas gold on kill, Hexer +dmg taken, Sunlance hits the toughest (+35% boss), Chrono freezes, Nova grows",
+      "ok": true,
+      "ms": 646
+    },
+    {
+      "name": "v1.6 save: hidden block cleaned (unknown ids, duplicates, deck only owned, max 3), old v4 saves get an empty one",
+      "ok": true,
+      "ms": 1716
+    },
+    {
+      "name": "v1.6.1 play-screen Upgrades + Ranking buttons: open from play (game pauses), tabs, close resumes, U/L keys, ready dot; no scrollbar and every menu sheet fits (1280x720, 390x844, 360x640, 844x390)",
+      "ok": true,
+      "ms": 9200
+    },
+    {
+      "name": "v1.6.1 fix: each hidden tower fights on the live screen (foes painted in its color) with no error and the frame loop never stops",
+      "ok": true,
+      "ms": 11068
+    },
+    {
+      "name": "v1.7 first minute on a phone (390x844): summon -> fusion -> kill+gold -> 2nd upgrade inside 60 s; one 2x nudge after wave 1, never stacked",
+      "ok": true,
+      "ms": 30972
+    },
+    {
+      "name": "v1.7 Early Call: +3..+5G badge on Next wave during breaks (more time left = more), paid on tap, +5 on a held prep break; HUD stays clear (390x844, 844x390, 1280x720 x EN/KO)",
+      "ok": true,
+      "ms": 9075
+    },
+    {
+      "name": "v1.8 phone 390x844: the wave-3 crest hint sits in the strip above the board (no tile, no Wave 3 banner, no HUD under it)",
+      "ok": true,
+      "ms": 2375
+    },
+    {
+      "name": "v1.8 drag guide: tutorial and idle early waves show an arrow + destination highlight to a ready merge; a drag clears it",
+      "ok": true,
+      "ms": 8996
+    },
+    {
+      "name": "v1.8 merge roulette: merge 1 is a guaranteed ★+1 revealed by a 1.3 s inline roulette while combat runs, then hit stop + fanfare; merges 2-3 spin at 30%; jackpot ~15% of wins turns the tower hidden",
+      "ok": true,
+      "ms": 4719
+    },
+    {
+      "name": "v1.8 first skill card after wave 3 without the Starter upgrade (3 cards, no ad, once); Starter owners keep their wave-2 pick",
+      "ok": true,
+      "ms": 2175
+    },
+    {
+      "name": "v1.8 mini leaderboard (390x844, EN+KO): rank + Top 3 + the player ahead, RANK UP pulse when passing, tap = full ranking, 📖 recipes drawer; offline = local best; bigger tiles; nothing clipped or overlapping",
+      "ok": true,
+      "ms": 5070
+    },
+    {
+      "name": "v1.8 combat dopamine: merge combo x2 -> x3 (+15% attack speed 3 s), NEW! color spotlight once per color, boss last hit = 0.2 s hit stop + slow motion + BOSS SLAIN! + shard shower",
+      "ok": true,
+      "ms": 1491
+    },
+    {
+      "name": "v1.8 retention: first mission pays 20 shards (= Attack +8%), Upgrades shines until the first upgrade; game over says the shards just earned + the gap to the player ahead (online) / the best (offline)",
+      "ok": true,
+      "ms": 4038
+    },
+    {
+      "name": "v1.8 continue: the 1st is free (no ad), full core + push back + 4 s +60% attack speed; the 2nd is an ad or 10+wave shards (max 45); the ranking form only at the final game over",
+      "ok": true,
+      "ms": 5050
+    },
+    {
+      "name": "v1.8 hidden towers: base damage beats regular towers of the same tier; halo (auras, rune ring, twinkles) drawn at tiers 1-5 with the frame loop smooth",
+      "ok": true,
+      "ms": 2181
+    },
+    {
+      "name": "soak: 75s at 2x with bot merges, no errors, stable frame loop",
+      "ok": true,
+      "ms": 83032
     }
   ]
 }
