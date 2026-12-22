@@ -16,7 +16,22 @@ _아직 등록된 항목이 없습니다._
 
 ## 🎨 스토어 에셋 / QA 개선 (Store & QA Polish)
 
-_아직 등록된 항목이 없습니다._
+- **[P1] v1.8.0 실제 플레이 프리뷰 영상 2편 자동 녹화 (scripts/record_preview_v18.mjs)** — v1.8.0 프리뷰 2편이 정지 스크린샷을 이어 붙인 슬라이드쇼(Python/PIL 이동 효과)로만 만들어져 실제 드래그·전투·룰렛 회전이 움직이지 않음. → 정지 스크린샷 슬라이드쇼가 아니라 **진짜 움직이는 30fps 실플레이 영상**을 `scripts/record_preview_v18.mjs`로 자동 녹화·렌더해 CrazyGames 스토어 프리뷰 2편(가로·세로)을 교체한다. (발견 2026-12-22)
+  - **산출물** (`store_assets/`, `.gitignore`는 `*.mp4`를 막지 않음 — 기존 `preview_landscape_1920x1080.mp4`·`preview_portrait_1080x1620.mp4`도 일반 git으로 추적 중이며 `store_assets/preview_*_v18.mp4`는 ignore 대상이 아님. 새 파일은 **각 15MB 이하**):
+    - `store_assets/preview_landscape_v18.mp4`: `1280x720`, H.264(`yuv420p`), `30fps`, `12~15초` (포털 제한 `<=20초`), `faststart`, 무음(`-an`; SFX를 넣을 경우 옵션으로만)
+    - `store_assets/preview_portrait_v18.mp4`: `720x1280` (실제 모바일 세로 뷰포트 `390x844` @2x 또는 `360x640` @2x 녹화 후 리사이즈/패딩), H.264(`yuv420p`), `30fps`, `12~15초`, `faststart`, 무음
+  - **4비트 실제 녹화 시나리오** (Playwright `recordVideo` + `?test=1` 테스트 훅 또는 결정적 시드 활용):
+    1. `0~3.5s`: **실제 드래그 합성 → 1.3초 인라인 룰렛 회전 → `🌟 HIDDEN!` 잭팟 변신**(무지개 링·후광·빛기둥) — 1회차/2회차 합성에서 잭팟이 나오도록 테스트 훅/시드 사용 OK
+    2. `3.5~6.5s`: **Wave 3 첫 스킬 카드 3지선다 선택** + 빠른 전투/합성 콤보 액션
+    3. `6.5~10.0s`: **보스전 레이저 난사 → `💥 BOSS SLAIN!` 히트스톱·슬로모션·샤드 샤워**
+    4. `10.0~12.5s`: **하단 미니 리더보드 + `🚀 RANK UP!` 펄스**(또는 `Rank #4` 실데이터 폴백) → 마지막 `12.5~14.5s` 키아트 타이틀 엔드 카드(`CHROMA FRONTIER` 제목만, 부제/태그라인 금지 — `store_assets/cover_landscape_1920x1080.png`·`cover_portrait_800x1200.png` 활용)
+  - **상단 훅 캡션** (짧게, Jua 폰트 또는 깔끔한 볼드, 안전 영역 안): `MERGE & SPIN ROULETTE` → `UNLOCK HIDDEN TOWERS` → `BEAT BOSSES & PICK SKILLS` → `CLIMB LIVE LEADERBOARD`
+  - **검증**:
+    - `ffprobe`로 두 파일 모두 `width×height`, `pix_fmt=yuv420p`, `duration <= 20`, 코덱 `h264`(및 `faststart`·무음) 확인
+    - 각 영상에서 3~4프레임을 추출해 겹침·잘림·검은 화면·부제 노출 없음 확인
+  - **GitHub 푸시까지**: 렌더가 끝나면 완성된 `store_assets/preview_landscape_v18.mp4`·`store_assets/preview_portrait_v18.mp4` 두 파일을 **각 15MB 이하**로 인코딩한 뒤 GitHub `mhsssshin/ChromaFrontier_WEB`의 `main` 브랜치에 **직접 커밋·푸시**한다(별도 LFS 불필요, 일반 git push 한도 100MB 이내). 푸시되면 로롱이 GitHub에서 받아 크레이지게임즈 포털에 교체 업로드한다.
+  - **제약**: 기존 게임 코드·밸런스는 건드리지 않는다(녹화 스크립트 `scripts/record_preview_v18.mjs` 추가 수준, 필요하면 `package.json` 스크립트 한 줄). 기존 `scripts/record_preview_v13.mjs`(가상 30fps 클록 + `?test=1` 훅)와 `scripts/encode_preview.sh`를 참고.
+  - **정리**: 구현 완료 후 이 항목을 `✅ 반영 완료`로 옮기고 커밋 SHA를 남긴다.
 
 ## ✅ 반영 완료 (Done)
 
